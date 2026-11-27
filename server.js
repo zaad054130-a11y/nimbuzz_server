@@ -650,6 +650,9 @@ io.on('connection', (socket) => {
 
   // إرسال قائمة كلمات المرور للغرف المقفلة فور اتصال أي مستخدم
   socket.emit('all_room_passwords', roomPasswordsMap);
+  socket.on('get_all_room_passwords', () => {
+    socket.emit('all_room_passwords', roomPasswordsMap);
+  });
 
     // منح أو سحب الرتب (أونر / مشرف / عضو / زائر)
   socket.on('set_room_role', async (data) => {
