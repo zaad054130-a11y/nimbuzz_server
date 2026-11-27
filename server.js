@@ -616,6 +616,40 @@ io.on('connection', (socket) => {
       });
     } catch (_) {}
   });
+    // 🔐 قفل أو فتح الغرفة برقم سري وحفظه للجميع
+  const roomPasswordsMap = global.roomPasswordsMap || (global.roomPasswordsMap = {});
+
+  socket.on('set_room_password', async (data) => {
+    const { roomId, roomName, owner, password } = data || {};
+    const targetRoom = (roomId || roomName || '').trim();
+    if (!targetRoom) return;
+
+    try {
+      const roleDoc = await RoomRole.findOne({ roomId: targetRoom });
+      // التحقق أن مرسل الأمر هو منشئ الغرفة الأصلي
+      if (roleDoc && roleDoc.owner && owner && roleDoc.owner !== owner) {
+        socket.emit('admin_error', { msg: '⚠️ فقط منشئ الغرفة يمكنه قفلها برقم سري!' });
+        return;
+      }
+
+      const cleanPass = (password || '').toString().trim();
+      if (cleanPass) {
+        roomPasswordsMap[targetRoom] = cleanPass;
+      } else {
+        delete roomPasswordsMap[targetRoom];
+      }
+
+      // بث التحديث لجميع المستخدمين فوراً
+      io.emit('room_password_updated', {
+        roomId: targetRoom,
+        roomName: targetRoom,
+        password: cleanPass,
+      });
+    } catch (_) {}
+  });
+
+  // إرسال قائمة كلمات المرور للغرف المقفلة فور اتصال أي مستخدم
+  socket.emit('all_room_passwords', roomPasswordsMap);
 
     // منح أو سحب الرتب (أونر / مشرف / عضو / زائر)
   socket.on('set_room_role', async (data) => {
