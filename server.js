@@ -829,6 +829,32 @@ io.on('connection', (socket) => {
     } catch (_) {}
   });
 
+  // ✅ ربط المستخدم بغرفته الخاصة لاستقبال الرسائل وطلبات الصداقة فوراً
+  socket.on('register_user', (data) => {
+    const nick = String((data && (data.nickname || data.username)) || '').trim();
+    if (!nick) return;
+    socket.nickname = nick;
+    socket.join('user:' + nick);
+  });
+
+  // 👥 جلب قائمة الأصدقاء المقبولين للمستخدم
+  socket.on('get_friends', async (data) => {
+    const user = String((data && (data.username || data.nickname)) || '').trim();
+    if (!user) return;
+    try {
+      if (mongoose.connection.readyState === 1) {
+        const accepted = await FriendReq.find({
+          status: 'accepted',
+          $or: [{ from: user }, { to: user }],
+        }).lean();
+
+        const friendsList = accepted.map((req) =>
+          req.from === user ? req.to : req.from
+        );
+        socket.emit('friends_list', [...new Set(friendsList)]);
+      }
+    } catch (_) {}
+  });
 
   // 💬 إرسال رسالة خاصة حقيقية وحفظها في MongoDB
   socket.on('private_message', async (data) => {
