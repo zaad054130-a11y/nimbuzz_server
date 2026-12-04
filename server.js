@@ -870,9 +870,9 @@ io.on('connection', (socket) => {
       }
     } catch (_) {}
 
-    io.to('user:' + to).emit('private_message', msgObj);
-    io.to('user:' + from).emit('private_message', msgObj);
+       io.emit('private_message', msgObj);
   });
+
 
   // 🤝 إرسال طلب صداقة مع تنبيه فوري للمستلم
   socket.on('send_friend_request', async (data) => {
