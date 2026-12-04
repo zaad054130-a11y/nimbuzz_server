@@ -870,7 +870,9 @@ io.on('connection', (socket) => {
       }
     } catch (_) {}
 
-       io.emit('private_message', msgObj);
+          io.to('user:' + to).emit('private_message', msgObj);
+    io.to('user:' + from).emit('private_message', msgObj);
+
   });
 
 
