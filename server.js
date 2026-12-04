@@ -829,15 +829,40 @@ io.on('connection', (socket) => {
     } catch (_) {}
   });
 
-  // ✅ ربط المستخدم بغرفته الخاصة لاستقبال الرسائل وطلبات الصداقة فوراً
+    // ✅ تتبع حالات المستخدمين المتصلين (متصل / مشغول / غير متصل)
+  if (!global.userStatuses) global.userStatuses = new Map();
+
+  // ✅ ربط المستخدم بغرفته الخاصة وتسجيل حالته وبثها للجميع
   socket.on('register_user', (data) => {
     const nick = String((data && (data.nickname || data.username)) || '').trim();
     if (!nick) return;
     socket.nickname = nick;
     socket.join('user:' + nick);
+
+    const status = String((data && data.status) || 'متصل').trim();
+    global.userStatuses.set(nick, status);
+    io.emit('user_status', { nickname: nick, username: nick, status });
   });
 
-  // 👥 جلب قائمة الأصدقاء المقبولين للمستخدم
+  // ✅ استقبال تحديث الحالة (متصل / مشغول) وبثها فوراً للآخرين
+  socket.on('update_status', (data) => {
+    const nick = String((data && (data.nickname || data.username)) || socket.nickname || '').trim();
+    if (!nick) return;
+    const status = String((data && data.status) || 'متصل').trim();
+    global.userStatuses.set(nick, status);
+    io.emit('user_status', { nickname: nick, username: nick, status });
+  });
+
+  // ✅ تحويل الحالة إلى "غير متصل" عند إغلاق التطبيق أو انقطاع الإنترنت
+  socket.on('disconnect', () => {
+    const nick = socket.nickname;
+    if (nick) {
+      global.userStatuses.set(nick, 'غير متصل');
+      io.emit('user_status', { nickname: nick, username: nick, status: 'غير متصل' });
+    }
+  });
+
+  // 👥 جلب قائمة الأصدقاء المقبولين للمستخدم مع حالتهم الحقيقية
   socket.on('get_friends', async (data) => {
     const user = String((data && (data.username || data.nickname)) || '').trim();
     if (!user) return;
@@ -848,13 +873,21 @@ io.on('connection', (socket) => {
           $or: [{ from: user }, { to: user }],
         }).lean();
 
-        const friendsList = accepted.map((req) =>
+        const uniqueFriends = [...new Set(accepted.map((req) =>
           req.from === user ? req.to : req.from
-        );
-        socket.emit('friends_list', [...new Set(friendsList)]);
+        ))];
+
+        const friendsWithStatus = uniqueFriends.map((friendName) => ({
+          username: friendName,
+          nickname: friendName,
+          status: global.userStatuses.get(friendName) || 'غير متصل',
+        }));
+
+        socket.emit('friends_list', friendsWithStatus);
       }
     } catch (_) {}
   });
+
 
   // 💬 إرسال رسالة خاصة حقيقية وحفظها في MongoDB
   socket.on('private_message', async (data) => {
