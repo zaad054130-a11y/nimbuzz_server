@@ -839,7 +839,10 @@ io.on('connection', (socket) => {
     socket.nickname = nick;
     socket.join('user:' + nick);
 
-    const status = String((data && data.status) || 'متصل').trim();
+    const status = (data && data.status)
+  ? String(data.status).trim()
+  : (global.userStatuses.get(nick) || 'متصل');
+
     global.userStatuses.set(nick, status);
     io.emit('user_status', { nickname: nick, username: nick, status });
   
