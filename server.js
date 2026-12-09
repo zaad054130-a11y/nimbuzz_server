@@ -894,6 +894,28 @@ io.on('connection', (socket) => {
       }
     } catch (_) {}
   });
+  global.userProfiles = global.userProfiles || new Map();
+
+  // حفظ بيانات الملف التعريفي (تاريخ الميلاد، الجنس، البلد، المدينة)
+  socket.on('update_profile_info', (data) => {
+    const nick = String((data && data.username) || '').trim();
+    if (!nick) return;
+    global.userProfiles.set(nick, {
+      username: nick,
+      birthDate: String((data && data.birthDate) || '').trim(),
+      gender: String((data && data.gender) || '').trim(),
+      country: String((data && data.country) || '').trim(),
+      city: String((data && data.city) || '').trim(),
+    });
+  });
+
+  // جلب بيانات الملف التعريفي لصديق عند عرض ملفه
+  socket.on('get_profile_info', (data) => {
+    const target = String((data && data.username) || '').trim();
+    if (!target) return;
+    const info = global.userProfiles.get(target) || { username: target };
+    socket.emit('profile_info_data', info);
+  });
 
 
   // 💬 إرسال رسالة خاصة حقيقية وحفظها في MongoDB
