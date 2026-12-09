@@ -842,6 +842,10 @@ io.on('connection', (socket) => {
     const status = String((data && data.status) || 'متصل').trim();
     global.userStatuses.set(nick, status);
     io.emit('user_status', { nickname: nick, username: nick, status });
+  
+
+    const statusesObj = Object.fromEntries(global.userStatuses);
+    socket.emit('all_statuses', statusesObj);
   });
 
   // ✅ استقبال تحديث الحالة (متصل / مشغول) وبثها فوراً للآخرين
