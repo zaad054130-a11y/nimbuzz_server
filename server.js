@@ -908,6 +908,9 @@ io.on('connection', (socket) => {
     if (!nick) return;
     global.userProfiles.set(nick, {
       username: nick,
+            displayName: String((data && data.displayName) || nick).trim(),
+      bio: String((data && data.bio) || '').trim(),
+
       birthDate: String((data && data.birthDate) || '').trim(),
       gender: String((data && data.gender) || '').trim(),
       country: String((data && data.country) || '').trim(),
