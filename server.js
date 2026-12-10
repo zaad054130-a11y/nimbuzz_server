@@ -917,6 +917,28 @@ io.on('connection', (socket) => {
       city: String((data && data.city) || '').trim(),
     });
   });
+  // إلغاء الصداقة وحذف العلاقة من الطرفين فوراً 🗑️
+  socket.on('remove_friend', async (data) => {
+    const user = String((data && (data.username || data.nickname)) || '').trim();
+    const friend = String((data && (data.friend || data.target)) || '').trim();
+    if (!user || !friend) return;
+
+    try {
+      if (mongoose.connection.readyState === 1) {
+        await FriendReq.deleteMany({
+          $or: [
+            { from: user, to: friend },
+            { from: friend, to: user },
+          ],
+        });
+      }
+
+      // إبلاغ الطرفين فوراً لتحديث قائمة جهات الاتصال لديهما
+      io.emit('friends_updated', { user, friend });
+    } catch (err) {
+      console.error('Error removing friend:', err);
+    }
+  });
 
   // جلب بيانات الملف التعريفي لصديق عند عرض ملفه
   socket.on('get_profile_info', (data) => {
