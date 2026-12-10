@@ -275,8 +275,85 @@ function addRoomSafe(r) {
         fromApp: !!r.fromApp,
     });
 }
+// تسجيل آخر نشاط للغرفة (عند الدخول أو إرسال رسالة أو وضع بوت)
+function touchRoomActivity(roomIdOrName) {
+  const key = normalizeRoomName(roomIdOrName);
+  if (!key) return;
+  const now = Date.now();
+  for (const r of memRooms) {
+    if (
+      String(r._id) === String(roomIdOrName).trim() ||
+      normalizeRoomName(r.name) === key
+    ) {
+      r.lastActivityAt = now;
+    }
+  }
+}
+
+// فحص وحذف الغرف الفارغة (بدون أعضاء أو بوتات) التي مر عليها 48 ساعة
+const ROOM_IDLE_LIMIT_MS = 48 * 60 * 60 * 1000; // 48 ساعة
+setInterval(async () => {
+  try {
+    const now = Date.now();
+    const chat = require('./chat');
+    const mems = chat._members || {};
+    const toRemoveIds = [];
+    const toRemoveNames = [];
+
+    for (let i = memRooms.length - 1; i >= 0; i--) {
+      const r = memRooms[i];
+      if (!r || String(r._id) === 'lobby') continue;
+
+      const idStr = String(r._id);
+      const nameStr = normalizeRoomName(r.name);
+      const activeList = mems[idStr] || mems[nameStr] || [];
+      const activeCount = Array.isArray(activeList) ? activeList.length : 0;
+
+      // إذا كانت الغرفة غير فارغة (يوجد بها أعضاء أو بوت)، نحدّث وقت نشاطها
+      if (activeCount > 0) {
+        r.lastActivityAt = now;
+        continue;
+      }
+
+      const lastTime =
+        Number(r.lastActivityAt) ||
+        Date.parse(r.createdAt || '') ||
+        now;
+      if (!r.lastActivityAt) r.lastActivityAt = lastTime;
+
+      if (now - lastTime >= ROOM_IDLE_LIMIT_MS) {
+        toRemoveIds.push(idStr);
+        toRemoveNames.push(nameStr);
+        memRooms.splice(i, 1);
+        try {
+          delete chat._history[idStr];
+          delete chat._members[idStr];
+        } catch (_) {}
+      }
+    }
+
+    if (toRemoveIds.length > 0) {
+      try {
+        const mongoose = require('mongoose');
+        if (mongoose.connection && mongoose.connection.readyState === 1) {
+          await Room.deleteMany({
+            $or: [
+              { _id: { $in: toRemoveIds.filter((id) => mongoose.isValidObjectId(id)) } },
+              { name: { $in: toRemoveNames } },
+            ],
+          });
+        }
+      } catch (_) {}
+      broadcastRooms(null);
+      console.log(`[CLEANUP] Deleted ${toRemoveNames.length} inactive rooms (48h+):`, toRemoveNames);
+    }
+  } catch (err) {
+    console.error('[CLEANUP ERROR]:', err);
+  }
+}, 60 * 60 * 1000); // يفحص كل ساعة
 
 module.exports = router;
 module.exports.__setIo = setIo;
 module.exports.__addRoom = addRoomSafe;
 module.exports.__allRooms = () => memRooms;
+module.exports.__touchRoom = touchRoomActivity;
