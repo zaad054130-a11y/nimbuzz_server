@@ -406,11 +406,15 @@ io.on('connection', (socket) => {
   socket.on('join_room', (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
     doJoin(roomId, nickname);
+        try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
+
   });
   socket.on('join', (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
     require('./data/botManager').botGreetOrFarewell(io, 'join', roomId, nickname);
     doJoin(roomId, nickname);
+        try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
+
   });
 
   // ✅ تطبيق النيمبوز يطلب قائمة الأعضاء بـ get_members — نرد فوراً بـ room_members
@@ -438,6 +442,8 @@ io.on('connection', (socket) => {
         socket.emit('bot_error', { message: 'هذا البوت موجود بالفعل في الغرفة!' });
         return;
       }
+          try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
+
       console.log(`[BOT SYSTEM] Bot "${botName}" successfully added to room: ${roomId}`);
     } catch (error) {
       console.error('[BOT SYSTEM] Error adding bot:', error);
