@@ -9,7 +9,7 @@ const PORT = process.env.PORT || 5001;
 
 // Middleware
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 // محاولة اتصال MongoDB (اختياري — السيرفر يعمل بدونه)
 try {
@@ -191,7 +191,11 @@ function saveJson(name, data) {
 
 // --- Socket.io للغرف الحية ---
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, {
+  cors: { origin: '*' },
+  maxHttpBufferSize: 25 * 1024 * 1024, // 25MB لدعم الفيديو والصوت والصور
+});
+
 app.use(
   '/api/profiles',
   require('./routes/profileRoutes')({ firebaseApiKey: FIREBASE_WEB_API_KEY, io }),
@@ -366,13 +370,18 @@ io.on('connection', (socket) => {
     data = data || {};
     const roomId = String(data.roomId || data.room || data.roomName || 'lobby');
     const chat = require('./routes/chat');
-    const msg = {
-      roomId,
-      sender: data.sender || data.nickname || data.user || 'anon',
-      nickname: data.nickname || data.user || data.sender || 'زائر',
-      text: data.text || data.msg || '',
-      at: new Date().toISOString(),
-    };
+      const msg = {
+    roomId,
+    sender: data.sender || data.nickname || data.user || 'anon',
+    nickname: data.nickname || data.user || data.sender || 'زائر',
+    text: data.text || data.msg || '',
+    at: new Date().toISOString(),
+    ...(data.image ? { image: data.image } : {}),
+    ...(data.fileData ? { fileData: data.fileData } : {}),
+    ...(data.fileName ? { fileName: data.fileName } : {}),
+    ...(data.mediaType ? { mediaType: data.mediaType } : {}),
+  };
+
     if (!msg.text) return;
     
     // ✅ أي مرسل رسالة في الغرفة يُسجَّل كعضو حاضر
@@ -956,7 +965,16 @@ io.on('connection', (socket) => {
     const text = String((data && data.text) || '').trim();
     if (!from || !to || !text) return;
 
-    const msgObj = { from, to, text, at: new Date().toISOString() };
+      const msgObj = {
+    from,
+    to,
+    text,
+    at: new Date().toISOString(),
+    ...(data.mediaType ? { mediaType: data.mediaType } : {}),
+    ...(data.mediaData ? { mediaData: data.mediaData } : {}),
+    ...(data.fileName ? { fileName: data.fileName } : {}),
+  };
+
     try {
       if (mongoose.connection.readyState === 1) {
         await PrivateMsg.create(msgObj);
