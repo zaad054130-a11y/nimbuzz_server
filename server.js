@@ -860,25 +860,35 @@ io.on('connection', (socket) => {
   });
 
     // ✅ تتبع حالات المستخدمين المتصلين (متصل / مشغول / غير متصل)
+    
   if (!global.userStatuses) global.userStatuses = new Map();
+  if (!global.offlinePrivateMsgs) global.offlinePrivateMsgs = new Map();
 
-  // ✅ ربط المستخدم بغرفته الخاصة وتسجيل حالته وبثها للجميع
-  socket.on('register_user', (data) => {
+  // ربط المستخدم بغرفته الخاصة وتسجيل حالته وبثها للجميع + تسليم الرسائل المعلقة
+  socket.on('register_user', async (data) => {
     const nick = String((data && (data.nickname || data.username)) || '').trim();
     if (!nick) return;
     socket.nickname = nick;
     socket.join('user:' + nick);
 
     const status = (data && data.status)
-  ? String(data.status).trim()
-  : (global.userStatuses.get(nick) || 'متصل');
+      ? String(data.status).trim()
+      : 'متصل';
 
     global.userStatuses.set(nick, status);
     io.emit('user_status', { nickname: nick, username: nick, status });
-  
 
     const statusesObj = Object.fromEntries(global.userStatuses);
     socket.emit('all_statuses', statusesObj);
+
+    // تسليم أي رسائل خاصة وصلت للمستخدم أثناء غيابه
+    const queued = global.offlinePrivateMsgs.get(nick);
+    if (queued && queued.length > 0) {
+      global.offlinePrivateMsgs.delete(nick);
+      for (const m of queued) {
+        socket.emit('private_message', m);
+      }
+    }
   });
 
   // ✅ استقبال تحديث الحالة (متصل / مشغول) وبثها فوراً للآخرين
@@ -996,11 +1006,19 @@ io.on('connection', (socket) => {
         await PrivateMsg.create(msgObj);
       }
     } catch (_) {}
-if (from) socket.join('user:' + from);
-          io.to('user:' + to).emit('private_message', msgObj);
+    if (from) socket.join('user:' + from);
+    const recipientRoom = io.sockets.adapter.rooms.get('user:' + to);
+    if (recipientRoom && recipientRoom.size > 0) {
+      io.to('user:' + to).emit('private_message', msgObj);
+    } else {
+      if (!global.offlinePrivateMsgs) global.offlinePrivateMsgs = new Map();
+      const list = global.offlinePrivateMsgs.get(to) || [];
+      list.push(msgObj);
+      global.offlinePrivateMsgs.set(to, list);
+    }
     io.to('user:' + from).emit('private_message', msgObj);
-
   });
+
 
 
   // 🤝 إرسال طلب صداقة مع تنبيه فوري للمستلم
