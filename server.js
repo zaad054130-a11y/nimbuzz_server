@@ -209,6 +209,22 @@ app.post('/api/upload-media', express.raw({ type: '*/*', limit: '50mb' }), (req,
     res.status(500).json({ ok: false, error: err.message });
   }
 });
+// جلب كل سجل المحادثات الخاصة لمستخدم معين عند الدخول أو التحديث
+app.get('/api/private-history', async (req, res) => {
+  try {
+    const user = String(req.query.user || '').trim();
+    if (!user || mongoose.connection.readyState !== 1) return res.json({ messages: [] });
+    const msgs = await PrivateMsg.find({
+      $or: [{ from: user }, { to: user }]
+    })
+      .sort({ createdAt: 1 })
+      .limit(400)
+      .lean();
+    res.json({ messages: msgs });
+  } catch (e) {
+    res.status(500).json({ messages: [] });
+  }
+});
 
 app.use(
   '/api/profiles',
