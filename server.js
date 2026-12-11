@@ -396,7 +396,8 @@ io.on('connection', (socket) => {
     ...(data.mediaType ? { mediaType: data.mediaType } : {}),
   };
 
-    if (!msg.text) return;
+    if (!msg.text && !msg.image && !msg.fileData) return;
+
     
     // ✅ أي مرسل رسالة في الغرفة يُسجَّل كعضو حاضر
     try {
@@ -977,7 +978,8 @@ io.on('connection', (socket) => {
     const from = String((data && data.from) || '').trim();
     const to = String((data && data.to) || '').trim();
     const text = String((data && data.text) || '').trim();
-    if (!from || !to || !text) return;
+    if (!from || !to || (!text && !data.mediaData)) return;
+
 
       const msgObj = {
     from,
@@ -994,7 +996,7 @@ io.on('connection', (socket) => {
         await PrivateMsg.create(msgObj);
       }
     } catch (_) {}
-
+if (from) socket.join('user:' + from);
           io.to('user:' + to).emit('private_message', msgObj);
     io.to('user:' + from).emit('private_message', msgObj);
 
