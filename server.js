@@ -739,8 +739,9 @@ io.on('connection', (socket) => {
         }
       }
 
-      roleDoc.coOwners = roleDoc.coOwners.filter(u => u !== targetUser);
+           roleDoc.coOwners = roleDoc.coOwners.filter(u => u !== targetUser);
       roleDoc.admins = roleDoc.admins.filter(u => u !== targetUser);
+      roleDoc.members = (roleDoc.members || []).filter(u => u !== targetUser);
 
       let label = 'عضو 👤';
       if (role === 'owner') {
@@ -749,7 +750,10 @@ io.on('connection', (socket) => {
       } else if (role === 'admin') {
         roleDoc.admins.push(targetUser);
         label = 'مشرف (Admin) 🛡️';
-      } else if (role === 'guest') {
+      } else if (role === 'member') {
+        roleDoc.members.push(targetUser);
+        label = 'عضو (Member) 👤';
+      } else {
         label = 'زائر 🚶';
       }
 
@@ -759,6 +763,7 @@ io.on('connection', (socket) => {
         owner: roleDoc.owner,
         coOwners: roleDoc.coOwners,
         admins: roleDoc.admins,
+        members: roleDoc.members,
         banned: roleDoc.banned,
       });
 
