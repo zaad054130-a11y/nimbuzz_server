@@ -195,6 +195,20 @@ const io = new Server(server, {
   cors: { origin: '*' },
   maxHttpBufferSize: 25 * 1024 * 1024, // 25MB لدعم الفيديو والصوت والصور
 });
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+app.post('/api/upload-media', express.raw({ type: '*/*', limit: '50mb' }), (req, res) => {
+  try {
+    const ext = String(req.headers['x-file-ext'] || 'mp4').replace(/[^a-zA-Z0-9]/g, '');
+    const fileName = `vid_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, fileName), req.body);
+    res.json({ ok: true, url: `/uploads/${fileName}` });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 app.use(
   '/api/profiles',
