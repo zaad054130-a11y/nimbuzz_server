@@ -1040,6 +1040,14 @@ io.on('connection', (socket) => {
     io.to('user:' + from).emit('private_message', msgObj);
   });
 
+  // إشعار قراءة الرسائل لتحويل علامة الصح الواحدة إلى صحين زرقاء
+  socket.on('mark_read', (data) => {
+    const from = String((data && data.from) || '').trim();
+    const to = String((data && data.to) || '').trim();
+    if (!from || !to) return;
+    if (from) socket.join('user:' + from);
+    io.to('user:' + to).emit('messages_read', { from, to });
+  });
 
 
   // 🤝 إرسال طلب صداقة مع تنبيه فوري للمستلم
