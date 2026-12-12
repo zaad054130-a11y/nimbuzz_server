@@ -924,13 +924,24 @@ io.on('connection', (socket) => {
   });
 
   // ✅ تحويل الحالة إلى "غير متصل" عند إغلاق التطبيق أو انقطاع الإنترنت
-  socket.on('disconnect', () => {
+    socket.on('disconnect', () => {
     const nick = socket.nickname;
-    if (nick) {
-      global.userStatuses.set(nick, 'غير متصل');
-      io.emit('user_status', { nickname: nick, username: nick, status: 'غير متصل' });
-    }
+    if (!nick) return;
+    setTimeout(() => {
+      let stillConnected = false;
+      for (const [, s] of io.sockets.sockets) {
+        if (s.connected && s.nickname === nick) {
+          stillConnected = true;
+          break;
+        }
+      }
+      if (!stillConnected) {
+        global.userStatuses.set(nick, 'غير متصل');
+        io.emit('user_status', { nickname: nick, username: nick, status: 'غير متصل' });
+      }
+    }, 2000);
   });
+
 
   // 👥 جلب قائمة الأصدقاء المقبولين للمستخدم مع حالتهم الحقيقية
   socket.on('get_friends', async (data) => {
