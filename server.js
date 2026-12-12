@@ -40,6 +40,8 @@ const PrivateMsgSchema = new mongoose.Schema({
   to: { type: String, required: true },
   text: { type: String, required: true },
   at: { type: Date, default: Date.now },
+    isRead: { type: Boolean, default: false },
+
 });
 const FriendReqSchema = new mongoose.Schema({
   from: { type: String, required: true },
@@ -1016,7 +1018,7 @@ io.on('connection', (socket) => {
     from,
     to,
     text,
-    at: new Date().toISOString(),
+    at: new Date().toISOString(),isRead: false,
     ...(data.mediaType ? { mediaType: data.mediaType } : {}),
     ...(data.mediaData ? { mediaData: data.mediaData } : {}),
     ...(data.fileName ? { fileName: data.fileName } : {}),
@@ -1041,13 +1043,22 @@ io.on('connection', (socket) => {
   });
 
   // إشعار قراءة الرسائل لتحويل علامة الصح الواحدة إلى صحين زرقاء
-  socket.on('mark_read', (data) => {
+    socket.on('mark_read', async (data) => {
     const from = String((data && data.from) || '').trim();
     const to = String((data && data.to) || '').trim();
     if (!from || !to) return;
+    try {
+      if (mongoose.connection.readyState === 1) {
+        await PrivateMsg.updateMany(
+          { from: to, to: from, isRead: { $ne: true } },
+          { $set: { isRead: true } }
+        );
+      }
+    } catch (_) {}
     if (from) socket.join('user:' + from);
     io.to('user:' + to).emit('messages_read', { from, to });
   });
+
 
 
   // 🤝 إرسال طلب صداقة مع تنبيه فوري للمستلم
