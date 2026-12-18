@@ -493,60 +493,111 @@ io.on('connection', (socket) => {
     }
   });
 
-    socket.on('bot_command', async (data) => {
+     socket.on('bot_command', async (data) => {
     const text = String((data && data.text) || '').trim();
     if (!text) {
       socket.emit('bot_reply', { text: 'اكتب الأمر الذي تريد تنفيذه.' });
       return;
     }
 
-    // 🤖 1. أمر استدعاء البوت ودخوله للغرفة من الخاص
-    if (text.startsWith('ادخل غرفة ')) {
-      try {
-        const targetRoom = text.replace('ادخل غرفة ', '').trim();
-        const botName = "مساعد السيرفر التلقائي";
+    const botName = 'بوت السيرفر (صانع البوتات)';
+    const rr = require('./routes/roomRoutes');
+    const chat = require('./routes/chat');
+    const allRooms = typeof rr.__allRooms === 'function' ? rr.__allRooms() : [];
 
-        if (!targetRoom) {
-          socket.emit('bot_reply', { text: '⚠️ يرجى تحديد اسم الغرفة بدقة بعد الأمر.' });
+       // دالة مساعدة لإدخال البوت وتفعيله داخل الغرفة
+    const enterRoomActive = (targetRoomObj) => {
+      const targetName = String(targetRoomObj.name || '').trim();
+      const targetId = String(targetRoomObj._id || targetName);
+      const mem = chat.__roomMembers(targetName) || chat.__roomMembers(targetId) || [];
+
+      if (!mem.some((m) => m.nickname === botName)) {
+        const newBot = {
+          socketId: null,
+          nickname: botName,
+          isBot: true,
+          joinedAt: new Date().toISOString(),
+        };
+        mem.push(newBot);
+        io.to(targetName).emit('user_joined_room', {
+          roomId: targetName,
+          user: newBot,
+          members: mem,
+        });
+
+        const welcomeMsg = {
+          roomId: targetName,
+          sender: 'bot',
+          nickname: botName,
+          text: `🤖 تم تفعيل البوت بنجاح داخل غرفة [${targetName}]! اكتب (مساعدة) لعرض الأوامر.`,
+          isBot: true,
+          at: new Date().toISOString(),
+        };
+        io.to(targetName).emit('room_message', welcomeMsg);
+        io.to(targetName).emit('message', welcomeMsg);
+      }
+      try { rr.__touchRoom(targetName); } catch (_) {}
+      socket.emit('bot_reply', {
+        text: `ابشر تم ارسال البوت بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
+      });
+    };
+
+
+    // 0. إذا كان المستخدم ينتظر إدخال الرمز السري لغرفة مغلقة
+    if (socket.data && socket.data.pendingBotRoom) {
+      const pendingRoomName = socket.data.pendingBotRoom;
+      delete socket.data.pendingBotRoom;
+
+      // إذا كتب أمر جديد بدلاً من الرمز، نتجاهل الانتظار ونكمل للأوامر
+      if (!text.startsWith('ادخل غرفة') && !text.startsWith('غادر غرفة') && !text.startsWith('اخرج من غرفة')) {
+        const roomObj = allRooms.find(
+          (r) => String(r.name || '').trim().toLowerCase() === pendingRoomName.toLowerCase()
+        );
+        if (!roomObj) {
+          socket.emit('bot_reply', { text: `هذه الغرفة [${pendingRoomName}] ليست موجودة.` });
+          return;
+        }
+        const realPass = String(roomObj.password || '').trim();
+        if (realPass && text !== realPass) {
+          socket.emit('bot_reply', { text: 'الرمز السري غير صحيح، حاول مرة أخرى.' });
+          return;
+        }
+        enterRoomSilently(roomObj);
+        return;
+      }
+    }
+
+    // 1. أمر دخول الغرفة: "ادخل غرفة [اسم الغرفة]"
+    if (text.startsWith('ادخل غرفة')) {
+      try {
+        const rawArg = text.replace(/^ادخل غرفة\s*/, '').trim();
+        if (!rawArg) {
+          socket.emit('bot_reply', { text: 'يرجى كتابة اسم الغرفة بعد الأمر، مثال: ادخل غرفة تعارف' });
           return;
         }
 
-        // استخدام مسار الحروف الصغيرة المتوافق مع مشروعك تماماً
-        const chat = require('./routes/chat');
-        const mem = chat.__roomMembers(targetRoom) || [];
+        // البحث عن الغرفة في قائمة الغرف الموجودة فعلياً
+        const foundRoom = allRooms.find(
+          (r) => String(r.name || '').trim().toLowerCase() === rawArg.toLowerCase()
+        );
 
-        const botExists = mem.some(m => m.nickname === botName);
-        if (!botExists) {
-          const newBot = {
-            socketId: null,
-            nickname: botName,
-            isBot: true,
-            joinedAt: new Date().toISOString()
-          };
-          mem.push(newBot);
-
-          // بث التحديث للغرفة المستهدفة
-          io.to(targetRoom).emit('user_joined_room', {
-            roomId: targetRoom,
-            user: newBot,
-            members: mem
-          });
-
-          // إرسال رسالة نصية داخل الغرفة لتأكيد الحضور
-          const botMessage = {
-            roomId: targetRoom,
-            sender: 'bot',
-            nickname: botName,
-            text: `🤖 [✔] تم حضور البوت بنجاح إلى الغرفة [${targetRoom}] لخدمتكم والتفاعل معكم!`,
-            isBot: true,
-            at: new Date().toISOString()
-          };
-          io.to(targetRoom).emit('room_message', botMessage);
-          io.to(targetRoom).emit('message', botMessage);
+        if (!foundRoom) {
+          socket.emit('bot_reply', { text: `هذه الغرفة [${rawArg}] ليست موجودة.` });
+          return;
         }
 
-        socket.emit('bot_reply', { text: `ابشر تم ارسال البوت بنجاح وتفعيله داخل غرفة [${targetRoom}] 🤖` });
-        console.log(`[BOT SPAWNED VIA PRIVATE] "${botName}" entered room: ${targetRoom}`);
+        // التحقق مما إذا كانت الغرفة مغلقة برمز سري
+        const roomPass = String(foundRoom.password || '').trim();
+        if (foundRoom.isPrivate === true || roomPass.length > 0) {
+          socket.data = socket.data || {};
+          socket.data.pendingBotRoom = String(foundRoom.name).trim();
+          socket.emit('bot_reply', {
+            text: `غرفة [${foundRoom.name}] مغلقة، اكتب الرمز السري للدخول:`,
+          });
+          return;
+        }
+
+        enterRoomSilently(foundRoom);
         return;
       } catch (error) {
         console.error('[BOT SPAWN ERROR]:', error);
@@ -555,46 +606,31 @@ io.on('connection', (socket) => {
       }
     }
 
-    // 🤖 2. أمر طرد البوت وخروجه من الغرفة عبر الخاص
-    if (text.startsWith('اخرج من غرفة ')) {
+    // 2. أمر مغادرة الغرفة: "غادر غرفة [اسم]" أو "اخرج من غرفة [اسم]"
+    if (text.startsWith('غادر غرفة') || text.startsWith('اخرج من غرفة')) {
       try {
-        const targetRoom = text.replace('اخرج من غرفة ', '').trim();
-        const botName = "مساعد السيرفر التلقائي";
+        const targetRoom = text
+          .replace(/^(غادر غرفة|اخرج من غرفة)\s*/, '')
+          .trim();
 
         if (!targetRoom) {
-          socket.emit('bot_reply', { text: '⚠️ يرجى تحديد اسم الغرفة بدقة بعد الأمر.' });
+          socket.emit('bot_reply', { text: 'يرجى تحديد اسم الغرفة للمغادرة، مثال: غادر غرفة تعارف' });
           return;
         }
 
-        const chat = require('./routes/chat');
         const mem = chat.__roomMembers(targetRoom) || [];
+        const botIndex = mem.findIndex((m) => m.nickname === botName || m.isBot === true);
 
-        const botIndex = mem.findIndex(m => m.nickname === botName);
         if (botIndex !== -1) {
-          mem.splice(botIndex, 1);
-
-          // بث رسالة توديع داخل الشات
-          const leaveMessage = {
-            roomId: targetRoom,
-            sender: 'bot',
-            nickname: botName,
-            text: `👋 في أمان الله! تم سحب المساعد برمجياً بطلب من المطور. نشوفكم على خير!`,
-            isBot: true,
-            at: new Date().toISOString()
-          };
-          io.to(targetRoom).emit('room_message', leaveMessage);
-          io.to(targetRoom).emit('message', leaveMessage);
-
-          // بث حدث المغادرة لتحديث القائمة
+          const removedBot = mem.splice(botIndex, 1)[0];
           io.to(targetRoom).emit('user_left_room', {
             roomId: targetRoom,
-            nickname: botName,
-            members: mem
+            nickname: removedBot.nickname || botName,
+            members: mem,
           });
-
-          socket.emit('bot_reply', { text: `✔ تم سحب البوت وإخراجه بنجاح من غرفة [${targetRoom}].` });
+          socket.emit('bot_reply', { text: `تمت مغادرة البوت من غرفة [${targetRoom}] بنجاح.` });
         } else {
-          socket.emit('bot_reply', { text: `⚠️ البوت غير متواجد أصلاً داخل غرفة [${targetRoom}].` });
+          socket.emit('bot_reply', { text: `البوت غير متواجد أصلاً داخل غرفة [${targetRoom}].` });
         }
         return;
       } catch (error) {
@@ -604,17 +640,10 @@ io.on('connection', (socket) => {
       }
     }
 
-    // كود التمرير التلقائي الأصلي المستقر (تم تعديل مساره إلى data ليتوافق مع السحاب)
-    try {
-      await require('./data/botManager').checkBotCommands(
-        io,
-        { roomId: socket.id, nickname: 'مستخدم Nimbuzz', text },
-        socket.id,
-      );
-    } catch (error) {
-      console.error('[BOT COMMAND ERROR]:', error);
-      socket.emit('bot_reply', { text: 'تعذر تنفيذ الأمر حالياً.' });
-    }
+    // 3. أي رسالة أخرى في الخاص
+    socket.emit('bot_reply', {
+      text: 'الأوامر المتاحة:\n• ادخل غرفة [اسم الغرفة]\n• غادر غرفة [اسم الغرفة]',
+    });
   });
 
   // تسجيل هوية المستخدم على السوكيت ليصله الخاص وطلبات الصداقة أينما كان
