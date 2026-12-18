@@ -562,7 +562,7 @@ io.on('connection', (socket) => {
           socket.emit('bot_reply', { text: 'الرمز السري غير صحيح، حاول مرة أخرى.' });
           return;
         }
-        enterRoomSilently(roomObj);
+        enterRoomActive(roomObj);
         return;
       }
     }
@@ -597,7 +597,7 @@ io.on('connection', (socket) => {
           return;
         }
 
-        enterRoomSilently(foundRoom);
+       enterRoomActive(foundRoom);
         return;
       } catch (error) {
         console.error('[BOT SPAWN ERROR]:', error);
