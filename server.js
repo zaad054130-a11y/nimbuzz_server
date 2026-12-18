@@ -304,6 +304,7 @@ try {
   process.on('SIGINT', () => { doSave(); process.exit(0); });
   process.on('SIGTERM', () => { doSave(); process.exit(0); });
 } catch (e) { console.log('[DATA] rooms load skipped:', e.message); }
+const customBots = new Map();
 
 io.on('connection', (socket) => {
   // Helper: normalize join payload (accepts {roomId, room, nickname} object OR (roomId, nickname))
@@ -493,29 +494,44 @@ io.on('connection', (socket) => {
     }
   });
 
-     socket.on('bot_command', async (data) => {
+      // مخزن البوتات المصنوعة للمستخدمين
+  const customBots = new Map(); // botName -> { name, owner, createdAt }
+
+  socket.on('bot_command', async (data) => {
     const text = String((data && data.text) || '').trim();
+    const requester = String((data && (data.from || data.nickname || socket.data?.nickname)) || '').trim();
+
     if (!text) {
-      socket.emit('bot_reply', { text: 'اكتب الأمر الذي تريد تنفيذه.' });
+      socket.emit('bot_reply', { text: 'اكتب الأمر المطلوب أو أرسل كلمة (اوامر) لعرض طريقة صناعة البوتات.' });
       return;
     }
 
-    const botName = 'بوت السيرفر (صانع البوتات)';
     const rr = require('./routes/roomRoutes');
     const chat = require('./routes/chat');
     const allRooms = typeof rr.__allRooms === 'function' ? rr.__allRooms() : [];
 
-       // دالة مساعدة لإدخال البوت وتفعيله داخل الغرفة
-    const enterRoomActive = (targetRoomObj) => {
+    // دالة إدخال البوت المخصص للغرفة
+    const spawnCustomBotInRoom = (customBotName, targetRoomObj) => {
       const targetName = String(targetRoomObj.name || '').trim();
       const targetId = String(targetRoomObj._id || targetName);
-      const mem = chat.__roomMembers(targetName) || chat.__roomMembers(targetId) || [];
+      let mem = [];
+      try {
+        if (typeof chat.__roomMembers === 'function') {
+          mem = chat.__roomMembers(targetName) || chat.__roomMembers(targetId) || [];
+        } else if (typeof chat.__liveRoomMembers === 'function') {
+          mem = chat.__liveRoomMembers(targetName, io) || [];
+        }
+      } catch (_) {
+        mem = [];
+      }
+      if (!Array.isArray(mem)) mem = [];
 
-      if (!mem.some((m) => m.nickname === botName)) {
+      if (!mem.some((m) => m && m.nickname === customBotName)) {
         const newBot = {
           socketId: null,
-          nickname: botName,
+          nickname: customBotName,
           isBot: true,
+          owner: requester,
           joinedAt: new Date().toISOString(),
         };
         mem.push(newBot);
@@ -528,8 +544,8 @@ io.on('connection', (socket) => {
         const welcomeMsg = {
           roomId: targetName,
           sender: 'bot',
-          nickname: botName,
-          text: `🤖 تم تفعيل البوت بنجاح داخل غرفة [${targetName}]! اكتب (مساعدة) لعرض الأوامر.`,
+          nickname: customBotName,
+          text: `🤖 تم تفعيل البوت [${customBotName}] داخل غرفة [${targetName}]!`,
           isBot: true,
           at: new Date().toISOString(),
         };
@@ -538,23 +554,21 @@ io.on('connection', (socket) => {
       }
       try { rr.__touchRoom(targetName); } catch (_) {}
       socket.emit('bot_reply', {
-        text: `ابشر تم ارسال البوت بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
+        text: `ابشر! تم إرسال بوتك [${customBotName}] بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
       });
     };
 
-
     // 0. إذا كان المستخدم ينتظر إدخال الرمز السري لغرفة مغلقة
-    if (socket.data && socket.data.pendingBotRoom) {
-      const pendingRoomName = socket.data.pendingBotRoom;
-      delete socket.data.pendingBotRoom;
+    if (socket.data && socket.data.pendingBotAction) {
+      const pending = socket.data.pendingBotAction;
+      delete socket.data.pendingBotAction;
 
-      // إذا كتب أمر جديد بدلاً من الرمز، نتجاهل الانتظار ونكمل للأوامر
-      if (!text.startsWith('ادخل غرفة') && !text.startsWith('غادر غرفة') && !text.startsWith('اخرج من غرفة')) {
+      if (!text.startsWith('اصنع بوت') && !text.startsWith('ادخل بوت') && !text.startsWith('غادر بوت')) {
         const roomObj = allRooms.find(
-          (r) => String(r.name || '').trim().toLowerCase() === pendingRoomName.toLowerCase()
+          (r) => String(r.name || '').trim().toLowerCase() === pending.roomName.toLowerCase()
         );
         if (!roomObj) {
-          socket.emit('bot_reply', { text: `هذه الغرفة [${pendingRoomName}] ليست موجودة.` });
+          socket.emit('bot_reply', { text: `هذه الغرفة [${pending.roomName}] ليست موجودة.` });
           return;
         }
         const realPass = String(roomObj.password || '').trim();
@@ -562,87 +576,159 @@ io.on('connection', (socket) => {
           socket.emit('bot_reply', { text: 'الرمز السري غير صحيح، حاول مرة أخرى.' });
           return;
         }
-        enterRoomActive(roomObj);
+        spawnCustomBotInRoom(pending.botName, roomObj);
         return;
       }
     }
 
-    // 1. أمر دخول الغرفة: "ادخل غرفة [اسم الغرفة]"
-    if (text.startsWith('ادخل غرفة')) {
-      try {
-        const rawArg = text.replace(/^ادخل غرفة\s*/, '').trim();
-        if (!rawArg) {
-          socket.emit('bot_reply', { text: 'يرجى كتابة اسم الغرفة بعد الأمر، مثال: ادخل غرفة تعارف' });
-          return;
-        }
-
-        // البحث عن الغرفة في قائمة الغرف الموجودة فعلياً
-        const foundRoom = allRooms.find(
-          (r) => String(r.name || '').trim().toLowerCase() === rawArg.toLowerCase()
-        );
-
-        if (!foundRoom) {
-          socket.emit('bot_reply', { text: `هذه الغرفة [${rawArg}] ليست موجودة.` });
-          return;
-        }
-
-        // التحقق مما إذا كانت الغرفة مغلقة برمز سري
-        const roomPass = String(foundRoom.password || '').trim();
-        if (foundRoom.isPrivate === true || roomPass.length > 0) {
-          socket.data = socket.data || {};
-          socket.data.pendingBotRoom = String(foundRoom.name).trim();
-          socket.emit('bot_reply', {
-            text: `غرفة [${foundRoom.name}] مغلقة، اكتب الرمز السري للدخول:`,
-          });
-          return;
-        }
-
-       enterRoomActive(foundRoom);
-        return;
-      } catch (error) {
-        console.error('[BOT SPAWN ERROR]:', error);
-        socket.emit('bot_reply', { text: 'تعذر إدخال البوت للغرفة حالياً بسبب خطأ داخلي.' });
+    // 1. أمر صناعة بوت جديد: "اصنع بوت [اسم البوت]"
+    if (text.startsWith('اصنع بوت')) {
+      const newBotName = text.replace(/^اصنع بوت\s*/, '').trim();
+      if (!newBotName || newBotName.length < 2) {
+        socket.emit('bot_reply', { text: 'يرجى كتابة اسم مناسب للبوت، مثال: اصنع بوت حارس_الروم' });
         return;
       }
-    }
-
-    // 2. أمر مغادرة الغرفة: "غادر غرفة [اسم]" أو "اخرج من غرفة [اسم]"
-    if (text.startsWith('غادر غرفة') || text.startsWith('اخرج من غرفة')) {
-      try {
-        const targetRoom = text
-          .replace(/^(غادر غرفة|اخرج من غرفة)\s*/, '')
-          .trim();
-
-        if (!targetRoom) {
-          socket.emit('bot_reply', { text: 'يرجى تحديد اسم الغرفة للمغادرة، مثال: غادر غرفة تعارف' });
-          return;
-        }
-
-        const mem = chat.__roomMembers(targetRoom) || [];
-        const botIndex = mem.findIndex((m) => m.nickname === botName || m.isBot === true);
-
-        if (botIndex !== -1) {
-          const removedBot = mem.splice(botIndex, 1)[0];
-          io.to(targetRoom).emit('user_left_room', {
-            roomId: targetRoom,
-            nickname: removedBot.nickname || botName,
-            members: mem,
-          });
-          socket.emit('bot_reply', { text: `تمت مغادرة البوت من غرفة [${targetRoom}] بنجاح.` });
+      if (newBotName.includes('بوت السيرفر')) {
+        socket.emit('bot_reply', { text: 'هذا الاسم محجوز للنظام، اختر اسماً آخر لبوتك.' });
+        return;
+      }
+      if (customBots.has(newBotName)) {
+        const existing = customBots.get(newBotName);
+        if (existing.owner === requester) {
+          socket.emit('bot_reply', { text: `لديك بالفعل بوت بهذا الاسم [${newBotName}]، يمكنك إدخاله لأي غرفة عبر:\nادخل بوت ${newBotName} غرفة [اسم الغرفة]` });
         } else {
-          socket.emit('bot_reply', { text: `البوت غير متواجد أصلاً داخل غرفة [${targetRoom}].` });
+          socket.emit('bot_reply', { text: `الاسم [${newBotName}] مستخدم لبوت آخر، اختر اسماً مختلفاً.` });
         }
         return;
-      } catch (error) {
-        console.error('[BOT LEAVE ERROR]:', error);
-        socket.emit('bot_reply', { text: 'تعذر إخراج البوت حالياً بسبب خطأ داخلي.' });
-        return;
       }
+
+      customBots.set(newBotName, {
+        name: newBotName,
+        owner: requester,
+        createdAt: new Date().toISOString(),
+      });
+
+      socket.emit('bot_reply', {
+        text: `✅ تم إنشاء بوتك بنجاح باسم: [${newBotName}]\n\nلإدخاله إلى غرفة اكتب:\nادخل بوت ${newBotName} غرفة [اسم الغرفة]`,
+      });
+      return;
     }
 
-    // 3. أي رسالة أخرى في الخاص
+    // 2. أمر إدخال بوت مخصص للغرفة: "ادخل بوت [اسم البوت] غرفة [اسم الغرفة]"
+    if (text.startsWith('ادخل بوت')) {
+      const match = text.match(/^ادخل بوت\s+(.+?)\s+غرفة\s+(.+)$/);
+      if (!match) {
+        socket.emit('bot_reply', {
+          text: 'صيغة الأمر غير مكتملة، اكتب:\nادخل بوت [اسم البوت] غرفة [اسم الغرفة]',
+        });
+        return;
+      }
+
+      const targetBotName = match[1].trim();
+      const targetRoomName = match[2].trim();
+
+      const botRecord = customBots.get(targetBotName);
+      if (!botRecord) {
+        socket.emit('bot_reply', {
+          text: `البوت [${targetBotName}] غير موجود. اصنعه أولاً عبر الأمر:\nاصنع بوت ${targetBotName}`,
+        });
+        return;
+      }
+      if (botRecord.owner && requester && botRecord.owner !== requester) {
+        socket.emit('bot_reply', { text: `عذراً، البوت [${targetBotName}] مملوك لمستخدم آخر.` });
+        return;
+      }
+
+      const foundRoom = allRooms.find(
+        (r) => String(r.name || '').trim().toLowerCase() === targetRoomName.toLowerCase()
+      );
+      if (!foundRoom) {
+        socket.emit('bot_reply', { text: `هذه الغرفة [${targetRoomName}] ليست موجودة.` });
+        return;
+      }
+
+      const roomPass = String(foundRoom.password || '').trim();
+      if (foundRoom.isPrivate === true || roomPass.length > 0) {
+        socket.data = socket.data || {};
+        socket.data.pendingBotAction = {
+          botName: targetBotName,
+          roomName: String(foundRoom.name).trim(),
+        };
+        socket.emit('bot_reply', {
+          text: `غرفة [${foundRoom.name}] مغلقة، اكتب الرمز السري لإدخال بوتك [${targetBotName}]:`,
+        });
+        return;
+      }
+
+      spawnCustomBotInRoom(targetBotName, foundRoom);
+      return;
+    }
+
+    // 3. أمر إخراج بوت مخصص من الغرفة: "غادر بوت [اسم البوت] غرفة [اسم الغرفة]"
+    if (text.startsWith('غادر بوت')) {
+      const match = text.match(/^غادر بوت\s+(.+?)\s+غرفة\s+(.+)$/);
+      if (!match) {
+        socket.emit('bot_reply', {
+          text: 'صيغة الأمر غير مكتملة، اكتب:\nغادر بوت [اسم البوت] غرفة [اسم الغرفة]',
+        });
+        return;
+      }
+
+      const targetBotName = match[1].trim();
+      const targetRoomName = match[2].trim();
+
+      let mem = [];
+      try {
+        if (typeof chat.__roomMembers === 'function') {
+          mem = chat.__roomMembers(targetRoomName) || [];
+        } else if (typeof chat.__liveRoomMembers === 'function') {
+          mem = chat.__liveRoomMembers(targetRoomName, io) || [];
+        }
+      } catch (_) {}
+
+      const botIndex = Array.isArray(mem)
+        ? mem.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true)
+        : -1;
+
+      if (botIndex !== -1) {
+        mem.splice(botIndex, 1);
+        io.to(targetRoomName).emit('user_left_room', {
+          roomId: targetRoomName,
+          nickname: targetBotName,
+          members: mem,
+        });
+        socket.emit('bot_reply', {
+          text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
+        });
+      } else {
+        socket.emit('bot_reply', {
+          text: `البوت [${targetBotName}] غير متواجد داخل غرفة [${targetRoomName}].`,
+        });
+      }
+      return;
+    }
+
+    // 4. عرض بوتات المستخدم: "بوتاتي"
+    if (text === 'بوتاتي') {
+      const myBots = [];
+      customBots.forEach((b) => {
+        if (!requester || b.owner === requester) myBots.push(b.name);
+      });
+      if (myBots.length === 0) {
+        socket.emit('bot_reply', { text: 'لم تصنع أي بوت بعد. اكتب: اصنع بوت [الاسم]' });
+      } else {
+        socket.emit('bot_reply', { text: `🤖 بوتاتك المصنوعة:\n• ${myBots.join('\n• ')}` });
+      }
+      return;
+    }
+
+    // 5. عرض التعليمات لأي رسالة أخرى
     socket.emit('bot_reply', {
-      text: 'الأوامر المتاحة:\n• ادخل غرفة [اسم الغرفة]\n• غادر غرفة [اسم الغرفة]',
+      text: '🏭 مرحباً بك في صانع البوتات!\n\nالأوامر المتاحة:\n' +
+        '1️⃣ اصنع بوت [اسم البوت]\n' +
+        '2️⃣ ادخل بوت [اسم البوت] غرفة [اسم الغرفة]\n' +
+        '3️⃣ غادر بوت [اسم البوت] غرفة [اسم الغرفة]\n' +
+        '4️⃣ بوتاتي (لعرض قائمة بوتاتك)',
     });
   });
 
