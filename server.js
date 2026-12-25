@@ -701,17 +701,17 @@ io.on('connection', (socket) => {
         : -1;
 
       if (botIndex !== -1) {
-        mem.splice(botIndex, 1);
-        io.to(targetRoomName).emit('user_left_room', {
+            const leavePayload = {
           roomId: targetRoomName,
           nickname: targetBotName,
+          user: { nickname: targetBotName, isBot: true },
           members: mem,
-        });
-        io.to(targetId).emit('user_left_room', {
-          roomId: targetId,
-          nickname: targetBotName,
-          members: mem,
-        });
+        };
+        io.to(targetRoomName).emit('user_left_room', leavePayload);
+        io.to(targetId).emit('user_left_room', { ...leavePayload, roomId: targetId });
+        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: mem });
+        io.to(targetId).emit('room_members', { roomId: targetId, members: mem });
+
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
         });
