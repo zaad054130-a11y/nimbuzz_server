@@ -576,7 +576,14 @@ io.on('connection', (socket) => {
           socket.emit('bot_reply', { text: `هذه الغرفة [${pending.roomName}] ليست موجودة.` });
           return;
         }
-        const realPass = String(roomObj.password || '').trim();
+               const rNameKey = String(roomObj.name || '').trim();
+        const rIdKey = String(roomObj._id || '').trim();
+        const realPass = String(
+          (typeof roomPasswordsMap !== 'undefined' && (roomPasswordsMap[rNameKey] || roomPasswordsMap[rIdKey])) ||
+          roomObj.password ||
+          ''
+        ).trim();
+
         if (realPass && text !== realPass) {
           socket.emit('bot_reply', { text: 'الرمز السري غير صحيح، حاول مرة أخرى.' });
           return;
@@ -652,7 +659,14 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const roomPass = String(foundRoom.password || '').trim();
+           const rNameKey = String(foundRoom.name || '').trim();
+      const rIdKey = String(foundRoom._id || '').trim();
+      const roomPass = String(
+        (typeof roomPasswordsMap !== 'undefined' && (roomPasswordsMap[rNameKey] || roomPasswordsMap[rIdKey])) ||
+        foundRoom.password ||
+        ''
+      ).trim();
+
       if (foundRoom.isPrivate === true || roomPass.length > 0) {
         socket.data = socket.data || {};
         socket.data.pendingBotAction = {
