@@ -541,11 +541,20 @@ io.on('connection', (socket) => {
           joinedAt: new Date().toISOString(),
         };
         mem.push(newBot);
-        io.to(targetName).emit('user_joined_room', {
+               io.to(targetName).emit('user_joined', {
           roomId: targetName,
+          nickname: customBotName,
           user: newBot,
           members: mem,
         });
+        io.to(targetId).emit('user_joined', {
+          roomId: targetId,
+          nickname: customBotName,
+          user: newBot,
+          members: mem,
+        });
+        io.to(targetName).emit('room_members', { roomId: targetName, members: mem });
+
 
         const welcomeMsg = {
           roomId: targetName,
@@ -707,8 +716,9 @@ io.on('connection', (socket) => {
           user: { nickname: targetBotName, isBot: true },
           members: mem,
         };
-        io.to(targetRoomName).emit('user_left_room', leavePayload);
-        io.to(targetId).emit('user_left_room', { ...leavePayload, roomId: targetId });
+                io.to(targetRoomName).emit('user_left', leavePayload);
+        io.to(targetId).emit('user_left', { ...leavePayload, roomId: targetId });
+
         io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: mem });
         io.to(targetId).emit('room_members', { roomId: targetId, members: mem });
 
