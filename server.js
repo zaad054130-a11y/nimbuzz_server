@@ -495,11 +495,17 @@ io.on('connection', (socket) => {
   });
 
       // مخزن البوتات المصنوعة للمستخدمين
-  const customBots = new Map(); // botName -> { name, owner, createdAt }
+ 
 
   socket.on('bot_command', async (data) => {
     const text = String((data && data.text) || '').trim();
-    const requester = String((data && (data.from || data.nickname || socket.data?.nickname)) || '').trim();
+    const requester = String(
+  (data && (data.from || data.sender || data.nickname)) ||
+  (socket.data && socket.data.nickname) ||
+  socket.nickname ||
+  ''
+).trim();
+
 
     if (!text) {
       socket.emit('bot_reply', { text: 'اكتب الأمر المطلوب أو أرسل كلمة (اوامر) لعرض طريقة صناعة البوتات.' });
@@ -676,11 +682,15 @@ io.on('connection', (socket) => {
 
       const targetBotName = match[1].trim();
       const targetRoomName = match[2].trim();
+      const foundRoom = allRooms.find(
+        (r) => String(r.name || '').trim().toLowerCase() === targetRoomName.toLowerCase()
+      );
+      const targetId = foundRoom ? String(foundRoom._id || targetRoomName) : targetRoomName;
 
       let mem = [];
       try {
         if (typeof chat.__roomMembers === 'function') {
-          mem = chat.__roomMembers(targetRoomName) || [];
+          mem = chat.__roomMembers(targetRoomName) || chat.__roomMembers(targetId) || [];
         } else if (typeof chat.__liveRoomMembers === 'function') {
           mem = chat.__liveRoomMembers(targetRoomName, io) || [];
         }
@@ -697,6 +707,11 @@ io.on('connection', (socket) => {
           nickname: targetBotName,
           members: mem,
         });
+        io.to(targetId).emit('user_left_room', {
+          roomId: targetId,
+          nickname: targetBotName,
+          members: mem,
+        });
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
         });
@@ -705,6 +720,7 @@ io.on('connection', (socket) => {
           text: `البوت [${targetBotName}] غير متواجد داخل غرفة [${targetRoomName}].`,
         });
       }
+
       return;
     }
 
