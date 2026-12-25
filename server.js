@@ -520,17 +520,14 @@ io.on('connection', (socket) => {
     const spawnCustomBotInRoom = (customBotName, targetRoomObj) => {
       const targetName = String(targetRoomObj.name || '').trim();
       const targetId = String(targetRoomObj._id || targetName);
-      let mem = [];
-      try {
-        if (typeof chat.__roomMembers === 'function') {
-          mem = chat.__roomMembers(targetName) || chat.__roomMembers(targetId) || [];
-        } else if (typeof chat.__liveRoomMembers === 'function') {
-          mem = chat.__liveRoomMembers(targetName, io) || [];
-        }
-      } catch (_) {
-        mem = [];
+            chat._members = chat._members || {};
+      if (!Array.isArray(chat._members[targetId])) {
+        chat._members[targetId] = Array.isArray(chat._members[targetName])
+          ? chat._members[targetName]
+          : [];
       }
-      if (!Array.isArray(mem)) mem = [];
+      const mem = chat._members[targetId];
+
 
       if (!mem.some((m) => m && m.nickname === customBotName)) {
         const newBot = {
@@ -696,31 +693,28 @@ io.on('connection', (socket) => {
       );
       const targetId = foundRoom ? String(foundRoom._id || targetRoomName) : targetRoomName;
 
-      let mem = [];
-      try {
-        if (typeof chat.__roomMembers === 'function') {
-          mem = chat.__roomMembers(targetRoomName) || chat.__roomMembers(targetId) || [];
-        } else if (typeof chat.__liveRoomMembers === 'function') {
-          mem = chat.__liveRoomMembers(targetRoomName, io) || [];
-        }
-      } catch (_) {}
+         chat._members = chat._members || {};
+      const memById = Array.isArray(chat._members[targetId]) ? chat._members[targetId] : [];
+      const memByName = Array.isArray(chat._members[targetRoomName]) ? chat._members[targetRoomName] : [];
 
-      const botIndex = Array.isArray(mem)
-        ? mem.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true)
-        : -1;
+      const idxId = memById.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true);
+      const idxName = memByName.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true);
 
-      if (botIndex !== -1) {
-            const leavePayload = {
+      if (idxId !== -1 || idxName !== -1) {
+        if (idxId !== -1) memById.splice(idxId, 1);
+        if (idxName !== -1) memByName.splice(idxName, 1);
+
+        const updatedMembers = memById.length > 0 ? memById : memByName;
+        const leavePayload = {
           roomId: targetRoomName,
           nickname: targetBotName,
           user: { nickname: targetBotName, isBot: true },
-          members: mem,
+          members: updatedMembers,
         };
-                io.to(targetRoomName).emit('user_left', leavePayload);
+        io.to(targetRoomName).emit('user_left', leavePayload);
         io.to(targetId).emit('user_left', { ...leavePayload, roomId: targetId });
-
-        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: mem });
-        io.to(targetId).emit('room_members', { roomId: targetId, members: mem });
+        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: updatedMembers });
+        io.to(targetId).emit('room_members', { roomId: targetId, members: updatedMembers });
 
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
@@ -730,6 +724,7 @@ io.on('connection', (socket) => {
           text: `البوت [${targetBotName}] غير متواجد داخل غرفة [${targetRoomName}].`,
         });
       }
+
 
       return;
     }
