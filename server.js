@@ -445,19 +445,41 @@ io.on('connection', (socket) => {
     }
 }
 
-   // التحقق من كلمة مرور الغرفة قبل السماح بالدخول (يحمي من دخول البوتات الخارجية للغرف المقفلة)
+    // التحقق من كلمة مرور الغرفة بالاسم وبالمعرف _id قبل السماح بالدخول
   const canJoinLockedRoom = (a, b, roomId) => {
     const rKey = String(roomId || '').trim();
-    const realPass =
-      typeof roomPasswordsMap !== 'undefined' && rKey ? String(roomPasswordsMap[rKey] || '').trim() : '';
+    if (!rKey || typeof roomPasswordsMap === 'undefined') return true;
+
+    let realPass = String(roomPasswordsMap[rKey] || '').trim();
+
+    if (!realPass) {
+      try {
+        const rr = require('./routes/roomRoutes');
+        const all = typeof rr.__allRooms === 'function' ? rr.__allRooms() : [];
+        const match = all.find(
+          (r) =>
+            String(r._id || '').trim() === rKey ||
+            String(r.name || '').trim().toLowerCase() === rKey.toLowerCase()
+        );
+        if (match) {
+          const byId = String(roomPasswordsMap[String(match._id || '').trim()] || '').trim();
+          const byName = String(roomPasswordsMap[String(match.name || '').trim()] || '').trim();
+          realPass = byId || byName || String(match.password || '').trim();
+        }
+      } catch (_) {}
+    }
+
     if (!realPass) return true; // الغرفة مفتوحة
+
     const providedPass = String(
       (a && typeof a === 'object' ? a.password || a.pass || a.pin : '') ||
       (b && typeof b === 'object' ? b.password || b.pass || b.pin : '') ||
       ''
     ).trim();
+
     return providedPass === realPass;
   };
+
 
   // Join (support both object and positional signatures)
   socket.on('join_room', (a, b) => {
@@ -620,6 +642,7 @@ io.on('connection', (socket) => {
         ).trim();
 
         if (realPass && text !== realPass) {
+          socket.data.pendingBotAction = pending;
           socket.emit('bot_reply', { text: 'الرمز السري غير صحيح، حاول مرة أخرى.' });
           return;
         }
