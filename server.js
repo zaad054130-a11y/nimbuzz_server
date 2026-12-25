@@ -528,42 +528,37 @@ io.on('connection', (socket) => {
       }
       const mem = chat._members[targetId];
 
-
-      if (!mem.some((m) => m && m.nickname === customBotName)) {
-        const newBot = {
-          socketId: null,
-          nickname: customBotName,
-          isBot: true,
-          owner: requester,
-          joinedAt: new Date().toISOString(),
-        };
-        mem.push(newBot);
-               io.to(targetName).emit('user_joined', {
-          roomId: targetName,
-          nickname: customBotName,
-          user: newBot,
-          members: mem,
-        });
+      if (!mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName)) {
+        mem.push(customBotName);
         io.to(targetId).emit('user_joined', {
           roomId: targetId,
           nickname: customBotName,
-          user: newBot,
+          user: customBotName,
+          isBot: true,
           members: mem,
         });
+        io.to(targetName).emit('user_joined', {
+          roomId: targetName,
+          nickname: customBotName,
+          user: customBotName,
+          isBot: true,
+          members: mem,
+        });
+        io.to(targetId).emit('room_members', { roomId: targetId, members: mem });
         io.to(targetName).emit('room_members', { roomId: targetName, members: mem });
 
-
         const welcomeMsg = {
-          roomId: targetName,
+          roomId: targetId,
           sender: 'bot',
           nickname: customBotName,
           text: `🤖 تم تفعيل البوت [${customBotName}] داخل غرفة [${targetName}]!`,
           isBot: true,
           at: new Date().toISOString(),
         };
+        io.to(targetId).emit('room_message', welcomeMsg);
         io.to(targetName).emit('room_message', welcomeMsg);
-        io.to(targetName).emit('message', welcomeMsg);
       }
+
       try { rr.__touchRoom(targetName); } catch (_) {}
       socket.emit('bot_reply', {
         text: `ابشر! تم إرسال بوتك [${customBotName}] بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
@@ -705,18 +700,23 @@ io.on('connection', (socket) => {
         if (idxId !== -1) memById.splice(idxId, 1);
         if (idxName !== -1) memByName.splice(idxName, 1);
 
-        const updatedMembers = memById.length > 0 ? memById : memByName;
-        const leavePayload = {
+            const updatedMembers = memById.length > 0 ? memById : memByName;
+        io.to(targetId).emit('user_left', {
+          roomId: targetId,
+          nickname: targetBotName,
+          user: targetBotName,
+          isBot: true,
+          members: updatedMembers,
+        });
+        io.to(targetRoomName).emit('user_left', {
           roomId: targetRoomName,
           nickname: targetBotName,
           user: targetBotName,
           isBot: true,
           members: updatedMembers,
-        };
-        io.to(targetRoomName).emit('user_left', leavePayload);
-        io.to(targetId).emit('user_left', { ...leavePayload, roomId: targetId });
-        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: updatedMembers });
+        });
         io.to(targetId).emit('room_members', { roomId: targetId, members: updatedMembers });
+        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: updatedMembers });
 
 
         socket.emit('bot_reply', {
