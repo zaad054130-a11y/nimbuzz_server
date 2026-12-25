@@ -693,12 +693,13 @@ io.on('connection', (socket) => {
       );
       const targetId = foundRoom ? String(foundRoom._id || targetRoomName) : targetRoomName;
 
-         chat._members = chat._members || {};
+               chat._members = chat._members || {};
       const memById = Array.isArray(chat._members[targetId]) ? chat._members[targetId] : [];
       const memByName = Array.isArray(chat._members[targetRoomName]) ? chat._members[targetRoomName] : [];
 
-      const idxId = memById.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true);
-      const idxName = memByName.findIndex((m) => m && m.nickname === targetBotName && m.isBot === true);
+      const matchBot = (m) => (typeof m === 'string' ? m : m?.nickname) === targetBotName;
+      const idxId = memById.findIndex(matchBot);
+      const idxName = memByName.findIndex(matchBot);
 
       if (idxId !== -1 || idxName !== -1) {
         if (idxId !== -1) memById.splice(idxId, 1);
@@ -708,13 +709,15 @@ io.on('connection', (socket) => {
         const leavePayload = {
           roomId: targetRoomName,
           nickname: targetBotName,
-          user: { nickname: targetBotName, isBot: true },
+          user: targetBotName,
+          isBot: true,
           members: updatedMembers,
         };
         io.to(targetRoomName).emit('user_left', leavePayload);
         io.to(targetId).emit('user_left', { ...leavePayload, roomId: targetId });
         io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: updatedMembers });
         io.to(targetId).emit('room_members', { roomId: targetId, members: updatedMembers });
+
 
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
