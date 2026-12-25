@@ -445,20 +445,41 @@ io.on('connection', (socket) => {
     }
 }
 
+   // التحقق من كلمة مرور الغرفة قبل السماح بالدخول (يحمي من دخول البوتات الخارجية للغرف المقفلة)
+  const canJoinLockedRoom = (a, b, roomId) => {
+    const rKey = String(roomId || '').trim();
+    const realPass =
+      typeof roomPasswordsMap !== 'undefined' && rKey ? String(roomPasswordsMap[rKey] || '').trim() : '';
+    if (!realPass) return true; // الغرفة مفتوحة
+    const providedPass = String(
+      (a && typeof a === 'object' ? a.password || a.pass || a.pin : '') ||
+      (b && typeof b === 'object' ? b.password || b.pass || b.pin : '') ||
+      ''
+    ).trim();
+    return providedPass === realPass;
+  };
+
   // Join (support both object and positional signatures)
   socket.on('join_room', (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
+    if (!canJoinLockedRoom(a, b, roomId)) {
+      socket.emit('join_error', { roomId, error: 'هذه الغرفة مغلقة برمز سري.' });
+      return;
+    }
     doJoin(roomId, nickname);
-        try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
-
+    try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
   });
   socket.on('join', (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
+    if (!canJoinLockedRoom(a, b, roomId)) {
+      socket.emit('join_error', { roomId, error: 'هذه الغرفة مغلقة برمز سري.' });
+      return;
+    }
     require('./data/botManager').botGreetOrFarewell(io, 'join', roomId, nickname);
     doJoin(roomId, nickname);
-        try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
-
+    try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
   });
+
 
   // ✅ تطبيق النيمبوز يطلب قائمة الأعضاء بـ get_members — نرد فوراً بـ room_members
   socket.on('get_members', (a, b) => {
@@ -562,6 +583,21 @@ io.on('connection', (socket) => {
         text: `ابشر! تم إرسال بوتك [${customBotName}] بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
       });
     };
+    const findRoomEverywhere = async (nameQuery) => {
+      const q = String(nameQuery || '').trim().toLowerCase();
+      let found = allRooms.find((r) => String(r.name || '').trim().toLowerCase() === q);
+      if (!found) {
+        try {
+          const mongoose = require('mongoose');
+          if (mongoose.connection && mongoose.connection.readyState === 1) {
+            const RoomModel = mongoose.models.Room || require('./models/Room');
+            const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            found = await RoomModel.findOne({ name: new RegExp(`^${escaped}$`, 'i') }).lean();
+          }
+        } catch (_) {}
+      }
+      return found;
+    };
 
     // 0. إذا كان المستخدم ينتظر إدخال الرمز السري لغرفة مغلقة
     if (socket.data && socket.data.pendingBotAction) {
@@ -569,9 +605,8 @@ io.on('connection', (socket) => {
       delete socket.data.pendingBotAction;
 
       if (!text.startsWith('اصنع بوت') && !text.startsWith('ادخل بوت') && !text.startsWith('غادر بوت')) {
-        const roomObj = allRooms.find(
-          (r) => String(r.name || '').trim().toLowerCase() === pending.roomName.toLowerCase()
-        );
+                const roomObj = await findRoomEverywhere(pending.roomName);
+
         if (!roomObj) {
           socket.emit('bot_reply', { text: `هذه الغرفة [${pending.roomName}] ليست موجودة.` });
           return;
@@ -596,7 +631,7 @@ io.on('connection', (socket) => {
     // 1. أمر صناعة بوت جديد: "اصنع بوت [اسم البوت]"
     if (text.startsWith('اصنع بوت')) {
       const newBotName = text.replace(/^اصنع بوت\s*/, '').trim();
-      if (!newBotName || newBotName.length < 2) {
+      if (!newBotName || newBotName.length < 3) {
         socket.emit('bot_reply', { text: 'يرجى كتابة اسم مناسب للبوت، مثال: اصنع بوت حارس_الروم' });
         return;
       }
@@ -651,9 +686,8 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const foundRoom = allRooms.find(
-        (r) => String(r.name || '').trim().toLowerCase() === targetRoomName.toLowerCase()
-      );
+           const foundRoom = await findRoomEverywhere(targetRoomName);
+
       if (!foundRoom) {
         socket.emit('bot_reply', { text: `هذه الغرفة [${targetRoomName}] ليست موجودة.` });
         return;
