@@ -544,9 +544,7 @@ io.on('connection', (socket) => {
           isBot: true,
           members: mem,
         });
-        io.to(targetId).emit('room_members', { roomId: targetId, members: mem });
-        io.to(targetName).emit('room_members', { roomId: targetName, members: mem });
-
+        
         const welcomeMsg = {
           roomId: targetId,
           sender: 'bot',
@@ -715,9 +713,7 @@ io.on('connection', (socket) => {
           isBot: true,
           members: updatedMembers,
         });
-        io.to(targetId).emit('room_members', { roomId: targetId, members: updatedMembers });
-        io.to(targetRoomName).emit('room_members', { roomId: targetRoomName, members: updatedMembers });
-
+        
 
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
