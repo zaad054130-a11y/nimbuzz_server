@@ -176,7 +176,8 @@ router.get('/list', async (req, res) => {
 });
 
 // 4. إنشاء غرفة بسيطة بدون DB (يستخدمها البوت أو أي عميل)
-router.post('/create-simple', (req, res) => {
+router.post('/create-simple', async (req, res) => {
+
     const { name, description } = req.body || {};
     const n = normalizeRoomName(name);
     if (!n) return res.status(400).json({ msg: 'اسم الغرفة مطلوب' });
@@ -192,12 +193,24 @@ router.post('/create-simple', (req, res) => {
         fromApp: true,
     };
     memRooms.unshift(room);
+      try {
+    const mongoose = require('mongoose');
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      await Room.findOneAndUpdate(
+        { name: n },
+        { $setOnInsert: { name: n, description: room.description, isPrivate: false } },
+        { upsert: true }
+      );
+    }
+  } catch (_) {}
+
     broadcastRooms({ room: toPublic(room) });
     res.json({ ok: true, room, id: String(room._id) });
 });
 
 // 5. مزامنة غرف تطبيق النمبز: يستقبل قائمة الغرف المحلية ويدمجها لتظهر للبوت
-router.post('/sync', (req, res) => {
+router.post('/sync', async (req, res) => {
+
     const { rooms } = req.body || {};
     if (!Array.isArray(rooms)) return res.status(400).json({ msg: 'rooms يجب أن تكون قائمة' });
     let added = 0;
@@ -216,6 +229,17 @@ router.post('/sync', (req, res) => {
         });
         added++;
         addedNames.push(n);
+              try {
+        const mongoose = require('mongoose');
+        if (mongoose.connection && mongoose.connection.readyState === 1) {
+          await Room.findOneAndUpdate(
+            { name: n },
+            { $setOnInsert: { name: n, description: String((r && r.desc) || 'غرفة من تطبيق النمبز'), isPrivate: false } },
+            { upsert: true }
+          );
+        }
+      } catch (_) {}
+
     }
     // بث القائمة فوراً حتى تظهر الغرف المزامَنة للبوت وللجميع بدون انتظار
     if (added > 0) broadcastRooms({ rooms: memRooms.map(toPublic) });
@@ -291,8 +315,9 @@ function touchRoomActivity(roomIdOrName) {
 }
 
 // فحص وحذف الغرف الفارغة (بدون أعضاء أو بوتات) التي مر عليها 48 ساعة
+// فحص وحذف الغرف الفارغة (بدون أعضاء حقيقيين) التي مر عليها 48 ساعة
 const ROOM_IDLE_LIMIT_MS = 48 * 60 * 60 * 1000; // 48 ساعة
-setInterval(async () => {
+async function cleanupInactiveRooms() {
   try {
     const now = Date.now();
     const chat = require('./chat');
@@ -307,9 +332,10 @@ setInterval(async () => {
       const idStr = String(r._id);
       const nameStr = normalizeRoomName(r.name);
       const activeList = mems[idStr] || mems[nameStr] || [];
-      const activeCount = Array.isArray(activeList) ? activeList.length : 0;
+            const activeCount = Array.isArray(activeList) ? activeList.length : 0;
 
-      // إذا كانت الغرفة غير فارغة (يوجد بها أعضاء أو بوت)، نحدّث وقت نشاطها
+
+      // إذا كانت الغرفة بها أعضاء حقيقيون، نحدّث وقت نشاطها
       if (activeCount > 0) {
         r.lastActivityAt = now;
         continue;
@@ -350,7 +376,10 @@ setInterval(async () => {
   } catch (err) {
     console.error('[CLEANUP ERROR]:', err);
   }
-}, 60 * 60 * 1000); // يفحص كل ساعة
+}
+
+setTimeout(cleanupInactiveRooms, 15000); // فحص بعد 15 ثانية من تشغيل السيرفر
+setInterval(cleanupInactiveRooms, 60 * 60 * 1000); // وفحص كل ساعة
 
 module.exports = router;
 module.exports.__setIo = setIo;
