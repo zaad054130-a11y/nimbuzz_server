@@ -407,7 +407,7 @@ async function cleanupInactiveRooms() {
       if (mongoose.connection && mongoose.connection.readyState === 1) {
         const cutoffDate = new Date(now - ROOM_IDLE_LIMIT_MS);
         const dbDeleted = await Room.deleteMany({
-          _id: { $ne: 'lobby' },
+          name: { $ne: 'lobby' },
           $or: [
             { lastActivityAt: { $lt: now - ROOM_IDLE_LIMIT_MS } },
             { lastActivityAt: { $exists: false }, createdAt: { $lt: cutoffDate } },
