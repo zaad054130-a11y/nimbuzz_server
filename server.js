@@ -560,51 +560,49 @@ io.on('connection', (socket) => {
     const allRooms = typeof rr.__allRooms === 'function' ? rr.__allRooms() : [];
 
     // دالة إدخال البوت المخصص للغرفة
-    const spawnCustomBotInRoom = (customBotName, targetRoomObj) => {
-      const targetName = String(targetRoomObj.name || '').trim();
-      const targetId = String(targetRoomObj._id || targetName);
-            chat._members = chat._members || {};
-      if (!Array.isArray(chat._members[targetId])) {
-        chat._members[targetId] = Array.isArray(chat._members[targetName])
-          ? chat._members[targetName]
-          : [];
-      }
-      const mem = chat._members[targetId];
+   const spawnCustomBotInRoom = (customBotName, targetRoomObj) => {
+  const targetName = String(targetRoomObj.name || '').trim();
+  const targetId = String(targetRoomObj._id || targetName);
+  chat._members = chat._members || {};
 
-      if (!mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName)) {
-        mem.push(customBotName);
-        io.to(targetId).emit('user_joined', {
-          roomId: targetId,
-          nickname: customBotName,
-          user: customBotName,
-          isBot: true,
-          members: mem,
-        });
-        io.to(targetName).emit('user_joined', {
-          roomId: targetName,
-          nickname: customBotName,
-          user: customBotName,
-          isBot: true,
-          members: mem,
-        });
-        
-        const welcomeMsg = {
-          roomId: targetId,
-          sender: 'bot',
-          nickname: customBotName,
-          text: `🤖 تم تفعيل البوت [${customBotName}] داخل غرفة [${targetName}]!`,
-          isBot: true,
-          at: new Date().toISOString(),
-        };
-        io.to(targetId).emit('room_message', welcomeMsg);
-        io.to(targetName).emit('room_message', welcomeMsg);
-      }
+  if (!Array.isArray(chat._members[targetId])) {
+    chat._members[targetId] = Array.isArray(chat._members[targetName])
+      ? chat._members[targetName]
+      : [];
+  }
+  const mem = chat._members[targetId];
 
-      try { rr.__touchRoom(targetName); } catch (_) {}
-      socket.emit('bot_reply', {
-        text: `ابشر! تم إرسال بوتك [${customBotName}] بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
-      });
-    };
+  if (!mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName)) {
+    mem.push(customBotName);
+  }
+  // مزامنة القائمة تحت اسم الغرفة أيضاً لضمان تطابق العداد
+  if (targetName && targetName !== targetId) {
+    chat._members[targetName] = mem;
+  }
+
+  const payload = {
+    roomId: targetId,
+    nickname: customBotName,
+    user: customBotName,
+    isBot: true,
+    members: mem,
+  };
+
+  io.to(targetId).emit('user_joined', payload);
+  if (targetName && targetName !== targetId) {
+    io.to(targetName).emit('user_joined', { ...payload, roomId: targetName });
+  }
+
+  // تحديث عداد المتصلين في شاشة الغرف الخارجية فوراً
+  if (typeof rr.broadcastRooms === 'function') {
+    rr.broadcastRooms(io);
+  }
+
+  socket.emit('bot_reply', {
+    text: `ابشر! تم إرسال بوتك [${customBotName}] بنجاح وتفعيله داخل غرفة [${targetName}] 🤖`,
+  });
+};
+
     const findRoomEverywhere = async (nameQuery) => {
       const q = String(nameQuery || '').trim().toLowerCase();
       let found = allRooms.find((r) => String(r.name || '').trim().toLowerCase() === q);
@@ -785,6 +783,9 @@ io.on('connection', (socket) => {
           members: updatedMembers,
         });
         
+      if (typeof rr.broadcastRooms === 'function') {
+        rr.broadcastRooms(io);
+      }
 
         socket.emit('bot_reply', {
           text: `تم إخراج بوتك [${targetBotName}] من غرفة [${targetRoomName}] بنجاح.`,
