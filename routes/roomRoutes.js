@@ -315,8 +315,7 @@ function touchRoomActivity(roomIdOrName) {
 }
 
 // فحص وحذف الغرف الفارغة (بدون أعضاء حقيقيين) التي مر عليها 48 ساعة
-const ROOM_IDLE_LIMIT_MS = 60 * 1000; // دقيقة واحدة للاختبار فقط
-
+const ROOM_IDLE_LIMIT_MS = 48 * 60 * 60 * 1000; // 48 ساعة
 async function cleanupInactiveRooms() {
   try {
     const now = Date.now();
@@ -402,6 +401,28 @@ async function cleanupInactiveRooms() {
       broadcastRooms(null);
       console.log(`[CLEANUP] Deleted ${toRemoveNames.length} inactive rooms (48h+):`, toRemoveNames);
     }
+        // فحص وحذف الغرف الخاملة من قاعدة بيانات MongoDB مباشرة (حتى لو لم تكن في memRooms)
+    try {
+      const mongoose = require('mongoose');
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        const cutoffDate = new Date(now - ROOM_IDLE_LIMIT_MS);
+        const dbDeleted = await Room.deleteMany({
+          _id: { $ne: 'lobby' },
+          $or: [
+            { lastActivityAt: { $lt: now - ROOM_IDLE_LIMIT_MS } },
+            { lastActivityAt: { $exists: false }, createdAt: { $lt: cutoffDate } },
+            { lastActivityAt: null, createdAt: { $lt: cutoffDate } }
+          ]
+        });
+        if (dbDeleted.deletedCount > 0) {
+          broadcastRooms(null);
+          console.log(`[CLEANUP DB] Deleted ${dbDeleted.deletedCount} inactive rooms from MongoDB.`);
+        }
+      }
+    } catch (dbErr) {
+      console.error('[CLEANUP DB ERROR]:', dbErr);
+    }
+
   } catch (err) {
     console.error('[CLEANUP ERROR]:', err);
   }
