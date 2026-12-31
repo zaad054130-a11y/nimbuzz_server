@@ -314,9 +314,8 @@ function touchRoomActivity(roomIdOrName) {
   }
 }
 
-// فحص وحذف الغرف الفارغة (بدون أعضاء أو بوتات) التي مر عليها 48 ساعة
+
 // فحص وحذف الغرف الفارغة (بدون أعضاء حقيقيين) التي مر عليها 48 ساعة
-const ROOM_IDLE_LIMIT_MS = 48 * 60 * 60 * 1000; // 48 ساعة
 async function cleanupInactiveRooms() {
   try {
     const now = Date.now();
@@ -324,6 +323,7 @@ async function cleanupInactiveRooms() {
     const mems = chat._members || {};
     const toRemoveIds = [];
     const toRemoveNames = [];
+    let shouldSaveFile = false;
 
     for (let i = memRooms.length - 1; i >= 0; i--) {
       const r = memRooms[i];
@@ -332,10 +332,18 @@ async function cleanupInactiveRooms() {
       const idStr = String(r._id);
       const nameStr = normalizeRoomName(r.name);
       const activeList = mems[idStr] || mems[nameStr] || [];
-            const activeCount = Array.isArray(activeList) ? activeList.length : 0;
 
+      // استثناء البوتات عند حساب الأعضاء الحقيقيين المتصلين
+      const realUsers = Array.isArray(activeList)
+        ? activeList.filter((m) => {
+            if (!m) return false;
+            if (typeof m === 'string') return !m.toLowerCase().startsWith('bot_');
+            return !m.isBot && !String(m.id || m.userId || '').toLowerCase().startsWith('bot_');
+          })
+        : [];
+      const activeCount = realUsers.length;
 
-      // إذا كانت الغرفة بها أعضاء حقيقيون، نحدّث وقت نشاطها
+      // إذا كان هناك أعضاء حقيقيون، حدّث وقت آخر نشاط
       if (activeCount > 0) {
         r.lastActivityAt = now;
         continue;
@@ -345,16 +353,36 @@ async function cleanupInactiveRooms() {
         Number(r.lastActivityAt) ||
         Date.parse(r.createdAt || '') ||
         now;
-      if (!r.lastActivityAt) r.lastActivityAt = lastTime;
+
+      if (!r.lastActivityAt) {
+        r.lastActivityAt = lastTime;
+        shouldSaveFile = true;
+      }
 
       if (now - lastTime >= ROOM_IDLE_LIMIT_MS) {
         toRemoveIds.push(idStr);
         toRemoveNames.push(nameStr);
         memRooms.splice(i, 1);
+        shouldSaveFile = true;
         try {
           delete chat._history[idStr];
           delete chat._members[idStr];
         } catch (_) {}
+      }
+    }
+
+    // حفظ التعديلات (تحديث الوقت أو الحذف) في ملف rooms.json فوراً
+    if (shouldSaveFile) {
+      try {
+        const fs = require('fs');
+        const path = require('path');
+        fs.writeFileSync(
+          path.join(__dirname, '../data/rooms.json'),
+          JSON.stringify(memRooms, null, 2),
+          'utf8'
+        );
+      } catch (e) {
+        console.error('[CLEANUP SAVE ERROR]:', e);
       }
     }
 
@@ -377,6 +405,7 @@ async function cleanupInactiveRooms() {
     console.error('[CLEANUP ERROR]:', err);
   }
 }
+
 
 setTimeout(cleanupInactiveRooms, 15000); // فحص بعد 15 ثانية من تشغيل السيرفر
 setInterval(cleanupInactiveRooms, 60 * 60 * 1000); // وفحص كل ساعة
