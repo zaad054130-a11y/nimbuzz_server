@@ -314,8 +314,8 @@ function touchRoomActivity(roomIdOrName) {
   }
 }
 
-
 // فحص وحذف الغرف الفارغة (بدون أعضاء حقيقيين) التي مر عليها 48 ساعة
+const ROOM_IDLE_LIMIT_MS = 48 * 60 * 60 * 1000; // 48 ساعة
 async function cleanupInactiveRooms() {
   try {
     const now = Date.now();
