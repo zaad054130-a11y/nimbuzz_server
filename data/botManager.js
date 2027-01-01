@@ -71,19 +71,25 @@ function botGreetOrFarewell(io, eventType, roomId, nickname) {
  * دالة مساعدة موحدة لبث رسائل البوت المصنوع إلى الغرفة المحددة
  */
 function sendBotMessage(io, roomId, botNickname, text) {
-    const botMessage = {
-        id: `bot_msg_${Date.now()}`,
-        roomId: roomId,
-        nickname: botNickname,
-        text: text,
-        isBot: true,
-        createdAt: new Date().toISOString()
-    };
+  const nowIso = new Date().toISOString();
+  const botMessage = {
+    id: `bot_msg_${Date.now()}`,
+    roomId: roomId,
+    sender: botNickname,
+    nickname: botNickname,
+    text: text,
+    at: nowIso,
+    isBot: true,
+    createdAt: nowIso
+  };
 
-    setTimeout(() => {
-        io.to(roomId).emit('new_message', botMessage);
-    }, 800);
+  setTimeout(() => {
+    io.to(roomId).emit('room_message', botMessage);
+    io.to(roomId).emit('message', botMessage);
+    io.to(roomId).emit('new_message', botMessage);
+  }, 800);
 }
+
 
 module.exports = {
     checkBotCommands,
