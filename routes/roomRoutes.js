@@ -191,36 +191,56 @@ router.get('/list', async (req, res) => {
 
 // 4. إنشاء غرفة بسيطة بدون DB (يستخدمها البوت أو أي عميل)
 router.post('/create-simple', async (req, res) => {
+  const { name, description, owner, creator, nickname } = req.body || {};
+  const n = normalizeRoomName(name);
+  const roomOwner = String(owner || creator || nickname || '').trim();
+  if (!n) return res.status(400).json({ msg: 'اسم الغرفة مطلوب' });
 
-    const { name, description } = req.body || {};
-    const n = normalizeRoomName(name);
-    if (!n) return res.status(400).json({ msg: 'اسم الغرفة مطلوب' });
-    // منع التكرار: لو الاسم موجود رجّع نفس الغرفة
-    const found = memRooms.find(r => normalizeRoomName(r.name) === n);
-    if (found) return res.json({ ok: true, room: found, id: String(found._id), existed: true });
-    const room = {
-        _id: 'room-' + Date.now(),
-        name: n,
-        description: String(description || 'غرفة حية جديدة'),
-        membersCount: 0,
-        createdAt: new Date().toISOString(),
-        fromApp: true,
-    };
-    memRooms.unshift(room);
-      try {
+  // منع التكرار: لو الاسم موجود رجّع نفس الغرفة
+  const found = memRooms.find(r => normalizeRoomName(r.name) === n);
+  if (found) return res.json({ ok: true, room: found, id: String(found._id), existed: true });
+
+  const room = {
+    _id: 'room-' + Date.now(),
+    name: n,
+    description: String(description || 'غرفة حية جديدة'),
+    membersCount: 0,
+    createdAt: new Date().toISOString(),
+    fromApp: true,
+    owner: roomOwner,
+    creator: roomOwner,
+  };
+  memRooms.unshift(room);
+
+  try {
     const mongoose = require('mongoose');
     if (mongoose.connection && mongoose.connection.readyState === 1) {
+      const updateData = { name: n, description: room.description, isPrivate: false };
+      if (roomOwner) {
+        updateData.owner = roomOwner;
+        updateData.creator = roomOwner;
+      }
       await Room.findOneAndUpdate(
         { name: n },
-        { $setOnInsert: { name: n, description: room.description, isPrivate: false } },
+        { $setOnInsert: updateData },
         { upsert: true }
       );
+
+      // تثبيت المالك في سجل الرتب فوراً عند الإنشاء
+      if (roomOwner && mongoose.models.RoomRole) {
+        await mongoose.models.RoomRole.findOneAndUpdate(
+          { roomId: n },
+          { $setOnInsert: { roomId: n, owner: roomOwner, coOwners: [], admins: [], members: [], banned: [] } },
+          { upsert: true }
+        );
+      }
     }
   } catch (_) {}
 
-    broadcastRooms({ room: toPublic(room) });
-    res.json({ ok: true, room, id: String(room._id) });
+  broadcastRooms({ room: toPublic(room) });
+  res.json({ ok: true, room: toPublic(room), id: String(room._id) });
 });
+
 
 // 5. مزامنة غرف تطبيق النمبز: يستقبل قائمة الغرف المحلية ويدمجها لتظهر للبوت
 router.post('/sync', async (req, res) => {
