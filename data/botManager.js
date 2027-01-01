@@ -87,16 +87,19 @@ function botGreetOrFarewell(io, eventType, roomId, nickname) {
  */
 function sendBotMessage(io, roomId, botNickname, text) {
   const nowIso = new Date().toISOString();
-  const botMessage = {
+   const botMessage = {
     id: `bot_msg_${Date.now()}`,
     roomId: roomId,
+    user: botNickname,
     sender: botNickname,
     nickname: botNickname,
+    msg: text,
     text: text,
     at: nowIso,
     isBot: true,
     createdAt: nowIso
   };
+
 
   setTimeout(() => {
     io.to(roomId).emit('room_message', botMessage);
