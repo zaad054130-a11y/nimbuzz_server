@@ -2,14 +2,21 @@
  * دالة مساعدة لجلب البوت المصنوع المتواجد فعلياً داخل الغرفة
  */
 function getActiveRoomBot(roomId) {
-    try {
-        const chat = require('../routes/chat');
-        const mem = typeof chat.__roomMembers === 'function' ? chat.__roomMembers(roomId) : [];
-        if (!Array.isArray(mem)) return null;
-        return mem.find((m) => m && m.isBot === true) || null;
-    } catch (_) {
-        return null;
+  try {
+    const chat = require('../routes/chat');
+    const mem = typeof chat.__roomMembers === 'function' ? chat.__roomMembers(roomId) : [];
+    if (!Array.isArray(mem)) return null;
+    for (const m of mem) {
+      if (!m) continue;
+      if (typeof m === 'object' && m.isBot === true) return m;
+      if (typeof m === 'string' && global.customBots && global.customBots.has(m)) {
+        return { nickname: m, isBot: true };
+      }
     }
+    return null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /**
