@@ -1133,13 +1133,16 @@ if (!botRecord && mongoose.connection.readyState === 1) {
         io.to(canonicalKey).emit('room_roles_updated', rolesPayload);
       }
 
-      const msgPayload = {
+           const msgPayload = {
         roomId: rawId || canonicalKey,
+        user: byUser,
         sender: byUser,
         nickname: byUser,
+        msg: `🎖️ قام ${byUser} بتعيين رتبة ${targetUser} إلى: ${label}`,
         text: `🎖️ قام ${byUser} بتعيين رتبة ${targetUser} إلى: ${label}`,
         at: new Date().toISOString(),
       };
+
       if (rawId) io.to(rawId).emit('room_message', msgPayload);
       if (canonicalKey && canonicalKey !== rawId) {
         io.to(canonicalKey).emit('room_message', msgPayload);
