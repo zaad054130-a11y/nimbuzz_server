@@ -953,6 +953,10 @@ if (!botRecord && mongoose.connection.readyState === 1) {
       let roleDoc = await RoomRole.findOne({
         $or: [{ roomId: canonicalKey }, { roomId: altKey }, { roomId: rawId }]
       });
+      if (roleDoc && !roleDoc.owner && requester) {
+        roleDoc.owner = requester;
+        await roleDoc.save();
+      }
 
       if (!roleDoc && requester) {
         roleDoc = await RoomRole.create({
@@ -1061,6 +1065,10 @@ if (!botRecord && mongoose.connection.readyState === 1) {
       // حماية مطلقة للمالك الأصلي
       if (targetUser === roleDoc.owner) {
         socket.emit('admin_error', { msg: '🛡️ لا يمكن تعديل أو سحب رتبة مالك الغرفة الأصلي!' });
+        return;
+      }
+      if (String(byUser).trim() === String(targetUser).trim()) {
+        socket.emit('admin_error', { msg: '⚠️ لا يمكنك تعديل أو سحب رتبتك بنفسك!' });
         return;
       }
 
