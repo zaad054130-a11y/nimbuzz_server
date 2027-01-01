@@ -350,8 +350,15 @@ io.on('connection', (socket) => {
     return { roomId: roomId || 'lobby', nickname: nickname || 'زائر' };
   }
 
-  function doJoin(rawRoom, nickname) {
+    async function doJoin(rawRoom, nickname) {
     const roomId = String(rawRoom || 'lobby');
+    // فحص الحظر عند البوابة الرئيسية للدخول لمنع المحظور نهائياً
+    if (typeof isUserBannedFromRoom === 'function' && await isUserBannedFromRoom(roomId, nickname)) {
+      socket.emit('join_error', { roomId, error: '🚫 أنت محظور من دخول هذه الغرفة!' });
+      socket.emit('kicked_from_room', { roomId, msg: '🚫 أنت محظور من دخول هذه الغرفة!' });
+      return;
+    }
+
     socket.join(roomId);
     socket.data = socket.data || {};
     socket.data.roomId = roomId;
@@ -368,6 +375,7 @@ io.on('connection', (socket) => {
     } catch (_) {}
     SystemEvents.join(socket, roomId, nickname);
   }
+
 
   // ✅ دوال الأحداث النظامية الموحدة (انضمام/مغادرة/قائمة أعضاء)
    const SystemEvents = {
@@ -509,8 +517,57 @@ io.on('connection', (socket) => {
 
 
   // Join (support both object and positional signatures)
-  socket.on('join_room', (a, b) => {
+    // دالة فحص الحظر قبل السماح بالدخول
+   const isUserBannedFromRoom = async (roomId, nickname) => {
+    try {
+      const cleanNick = String(nickname || '').trim();
+      const rawId = decodeURIComponent(String(roomId || '')).trim();
+      const strippedId = rawId.replace(/^(room_|group_|chat_)/i, '').trim();
+      const spaceVersion = strippedId.replace(/_/g, ' ');
+      const underVersion = strippedId.replace(/\s+/g, '_');
+
+      if (!cleanNick || !rawId || mongoose.connection.readyState !== 1) return false;
+
+      const rr = require('./routes/roomRoutes');
+      const keysToSearch = new Set([rawId, strippedId, spaceVersion, underVersion]);
+      if (typeof rr.__allRooms === 'function') {
+        const found = rr.__allRooms().find((r) => {
+          const rId = String(r._id || '').trim();
+          const rName = String(r.name || '').trim();
+          return keysToSearch.has(rId) || keysToSearch.has(rName);
+        });
+        if (found) {
+          if (found._id) keysToSearch.add(String(found._id).trim());
+          if (found.name) {
+            const fn = String(found.name).trim();
+            keysToSearch.add(fn);
+            keysToSearch.add(fn.replace(/\s+/g, '_'));
+            keysToSearch.add(fn.replace(/_/g, ' '));
+          }
+        }
+      }
+
+      const roleDoc = await RoomRole.findOne({
+        roomId: { $in: Array.from(keysToSearch) }
+      }).lean();
+
+      if (roleDoc && Array.isArray(roleDoc.banned) && roleDoc.banned.includes(cleanNick) && roleDoc.owner !== cleanNick) {
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  // Join (support both object and positional signatures)
+  socket.on('join_room', async (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
+    if (await isUserBannedFromRoom(roomId, nickname)) {
+      socket.emit('join_error', { roomId, error: `🚫 أنت محظور من دخول هذه الغرفة!` });
+      socket.emit('kicked_from_room', { roomId, msg: `🚫 أنت محظور من دخول هذه الغرفة!` });
+      return;
+    }
     if (!canJoinLockedRoom(a, b, roomId)) {
       socket.emit('join_error', { roomId, error: 'هذه الغرفة مغلقة برمز سري.' });
       return;
@@ -518,16 +575,22 @@ io.on('connection', (socket) => {
     doJoin(roomId, nickname);
     try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
   });
-  socket.on('join', (a, b) => {
+
+  socket.on('join', async (a, b) => {
     const { roomId, nickname } = parseJoin(a, b);
+    if (await isUserBannedFromRoom(roomId, nickname)) {
+      socket.emit('join_error', { roomId, error: `🚫 أنت محظور من دخول هذه الغرفة!` });
+      socket.emit('kicked_from_room', { roomId, msg: `🚫 أنت محظور من دخول هذه الغرفة!` });
+      return;
+    }
     if (!canJoinLockedRoom(a, b, roomId)) {
       socket.emit('join_error', { roomId, error: 'هذه الغرفة مغلقة برمز سري.' });
       return;
     }
-    require('./data/botManager').botGreetOrFarewell(io, 'join', roomId, nickname);
     doJoin(roomId, nickname);
     try { require('./routes/roomRoutes').__touchRoom(roomId); } catch (_) {}
   });
+
 
 
   // ✅ تطبيق النيمبوز يطلب قائمة الأعضاء بـ get_members — نرد فوراً بـ room_members
