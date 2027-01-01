@@ -4,13 +4,27 @@
 function getActiveRoomBot(roomId) {
   try {
     const chat = require('../routes/chat');
-    const mem = typeof chat.__roomMembers === 'function' ? chat.__roomMembers(roomId) : [];
-    if (!Array.isArray(mem)) return null;
-    for (const m of mem) {
-      if (!m) continue;
-      if (typeof m === 'object' && m.isBot === true) return m;
-      if (typeof m === 'string' && global.customBots && global.customBots.has(m)) {
-        return { nickname: m, isBot: true };
+    const rr = require('../routes/roomRoutes');
+    const keysToCheck = new Set([String(roomId || '').trim()]);
+
+    if (typeof rr.__allRooms === 'function') {
+      const found = rr.__allRooms().find(
+        (r) => String(r._id) === String(roomId) || String(r.name).trim() === String(roomId).trim()
+      );
+      if (found) {
+        if (found._id) keysToCheck.add(String(found._id));
+        if (found.name) keysToCheck.add(String(found.name).trim());
+      }
+    }
+
+    for (const key of keysToCheck) {
+      const mem = (chat._members && chat._members[key]) ||
+                  (typeof chat.__roomMembers === 'function' ? chat.__roomMembers(key) : []);
+      if (!Array.isArray(mem)) continue;
+      for (const m of mem) {
+        if (m && typeof m === 'object' && m.isBot === true && m.nickname) {
+          return m;
+        }
       }
     }
     return null;
@@ -18,6 +32,7 @@ function getActiveRoomBot(roomId) {
     return null;
   }
 }
+
 
 /**
  * دالة للتحقق من أوامر المستخدم داخل الغرفة عبر البوت المصنوع المتواجد بها
