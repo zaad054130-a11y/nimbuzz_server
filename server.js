@@ -536,21 +536,37 @@ io.on('connection', (socket) => {
     let all = [];
     try {
       const chat = require('./routes/chat');
+      const rr = require('./routes/roomRoutes');
       all = chat.__liveRoomMembers(roomId, io)
         .map((m) => String((m && m.nickname) || '').trim())
         .filter(Boolean);
 
-      // إضافة البوتات المتواجدة في الغرفة حتى لو خرج البشر وعادوا
-      const rawMem = chat.__roomMembers(roomId);
-      for (const m of rawMem) {
-        if (m && typeof m === 'object' && m.isBot && m.nickname && !all.includes(m.nickname)) {
-          all.push(m.nickname);
+      // البحث عن كل المفاتيح الممكنة للغرفة (المعرّف والاسم) لضمان ثبات البوت
+      const keysToCheck = new Set([String(roomId || '').trim()]);
+      if (typeof rr.__allRooms === 'function') {
+        const found = rr.__allRooms().find(
+          (r) => String(r._id) === String(roomId) || String(r.name).trim() === String(roomId).trim()
+        );
+        if (found) {
+          if (found._id) keysToCheck.add(String(found._id));
+          if (found.name) keysToCheck.add(String(found.name).trim());
+        }
+      }
+
+      for (const key of keysToCheck) {
+        const rawMem = (chat._members && chat._members[key]) || chat.__roomMembers(key);
+        if (!Array.isArray(rawMem)) continue;
+        for (const m of rawMem) {
+          if (m && typeof m === 'object' && m.isBot && m.nickname && !all.includes(m.nickname)) {
+            all.push(m.nickname);
+          }
         }
       }
     } catch (_) {}
     socket.emit('room_members', { roomId, members: all });
     socket.emit('members_list', { roomId, members: all });
   });
+
 
 
   socket.on('add_bot_to_room', (data) => {
@@ -913,31 +929,64 @@ if (!botRecord && mongoose.connection.readyState === 1) {
     } catch (_) {}
   });
   // جلب رتب الغرفة والمحظورين
-  socket.on('get_room_roles', async (data) => {
-    const roomId = String((data && data.roomId) || '').trim();
+   socket.on('get_room_roles', async (data) => {
+    const rawId = String((data && data.roomId) || '').trim();
+    const rawName = String((data && data.roomName) || '').trim();
     const requester = String((data && data.nickname) || '').trim();
-    if (!roomId) return;
+    if (!rawId && !rawName) return;
+
     try {
-      let roleDoc = await RoomRole.findOne({ roomId });
-      if (!roleDoc && requester) {
-        roleDoc = await RoomRole.create({ roomId, owner: requester, coOwners: [], admins: [], banned: [] });
+      const rr = require('./routes/roomRoutes');
+      let canonicalKey = rawName || rawId;
+      let altKey = rawId || rawName;
+
+      if (typeof rr.__allRooms === 'function') {
+        const found = rr.__allRooms().find(
+          (r) => String(r._id) === rawId || String(r.name).trim() === (rawName || rawId)
+        );
+        if (found) {
+          canonicalKey = String(found.name || found._id).trim();
+          altKey = String(found._id || canonicalKey).trim();
+        }
       }
+
+      let roleDoc = await RoomRole.findOne({
+        $or: [{ roomId: canonicalKey }, { roomId: altKey }, { roomId: rawId }]
+      });
+
+      if (!roleDoc && requester) {
+        roleDoc = await RoomRole.create({
+          roomId: canonicalKey,
+          owner: requester,
+          coOwners: [],
+          admins: [],
+          banned: []
+        });
+      }
+
       if (roleDoc && roleDoc.banned.includes(requester) && roleDoc.owner !== requester) {
         socket.emit('kicked_from_room', {
-          roomId,
-          msg: `🚫 أنت محظور من دخول غرفة ${roomId}!`,
+          roomId: rawId || canonicalKey,
+          msg: `🚫 أنت محظور من دخول غرفة ${canonicalKey}!`,
         });
         return;
       }
-      io.to(roomId).emit('room_roles_updated', {
-        roomId,
+
+      const payload = {
+        roomId: rawId || canonicalKey,
+        roomName: canonicalKey,
         owner: roleDoc ? roleDoc.owner : '',
         coOwners: roleDoc ? roleDoc.coOwners : [],
         admins: roleDoc ? roleDoc.admins : [],
         banned: roleDoc ? roleDoc.banned : [],
-      });
+      };
+
+      socket.emit('room_roles_updated', payload);
+      if (rawId) io.to(rawId).emit('room_roles_updated', payload);
+      if (canonicalKey && canonicalKey !== rawId) io.to(canonicalKey).emit('room_roles_updated', payload);
     } catch (_) {}
   });
+
     // 🔐 قفل أو فتح الغرفة برقم سري وحفظه للجميع
   const roomPasswordsMap = global.roomPasswordsMap || (global.roomPasswordsMap = {});
 
@@ -977,12 +1026,37 @@ if (!botRecord && mongoose.connection.readyState === 1) {
   });
 
     // منح أو سحب الرتب (أونر / مشرف / عضو / زائر)
-  socket.on('set_room_role', async (data) => {
-    const { roomId, byUser, targetUser, role } = data || {}; // role: 'owner', 'admin', 'member', 'guest'
-    if (!roomId || !byUser || !targetUser) return;
+    socket.on('set_room_role', async (data) => {
+    const { roomId, roomName, byUser, targetUser, role } = data || {};
+    const rawId = String(roomId || '').trim();
+    const rawName = String(roomName || '').trim();
+    if ((!rawId && !rawName) || !byUser || !targetUser) return;
     try {
-      const roleDoc = await RoomRole.findOne({ roomId });
-      if (!roleDoc) return;
+      const rr = require('./routes/roomRoutes');
+      let canonicalKey = rawName || rawId;
+      let altKey = rawId || rawName;
+      if (typeof rr.__allRooms === 'function') {
+        const found = rr.__allRooms().find(
+          (r) => String(r._id) === rawId || String(r.name).trim() === (rawName || rawId)
+        );
+        if (found) {
+          canonicalKey = String(found.name || found._id).trim();
+          altKey = String(found._id || canonicalKey).trim();
+        }
+      }
+
+      let roleDoc = await RoomRole.findOne({
+        $or: [{ roomId: canonicalKey }, { roomId: altKey }, { roomId: rawId }]
+      });
+      if (!roleDoc) {
+        roleDoc = await RoomRole.create({
+          roomId: canonicalKey,
+          owner: byUser,
+          coOwners: [],
+          admins: [],
+          banned: []
+        });
+      }
 
       // حماية مطلقة للمالك الأصلي
       if (targetUser === roleDoc.owner) {
@@ -1033,33 +1107,61 @@ if (!botRecord && mongoose.connection.readyState === 1) {
         label = 'زائر 🚶';
       }
 
-      await roleDoc.save();
-      io.to(roomId).emit('room_roles_updated', {
-        roomId,
+           await roleDoc.save();
+
+      const rolesPayload = {
+        roomId: rawId || canonicalKey,
+        roomName: canonicalKey,
         owner: roleDoc.owner,
         coOwners: roleDoc.coOwners,
         admins: roleDoc.admins,
-        members: roleDoc.members,
+        members: roleDoc.members || [],
         banned: roleDoc.banned,
-      });
+      };
 
-      // إرسال الإشعار باسم الشخص المنفذ مباشرة بدون كلمة "النظام"
-      io.to(roomId).emit('room_message', {
-        roomId,
+      socket.emit('room_roles_updated', rolesPayload);
+      if (rawId) io.to(rawId).emit('room_roles_updated', rolesPayload);
+      if (canonicalKey && canonicalKey !== rawId) {
+        io.to(canonicalKey).emit('room_roles_updated', rolesPayload);
+      }
+
+      const msgPayload = {
+        roomId: rawId || canonicalKey,
         sender: byUser,
         nickname: byUser,
         text: `🎖️ قام ${byUser} بتعيين رتبة ${targetUser} إلى: ${label}`,
         at: new Date().toISOString(),
-      });
+      };
+      if (rawId) io.to(rawId).emit('room_message', msgPayload);
+      if (canonicalKey && canonicalKey !== rawId) {
+        io.to(canonicalKey).emit('room_message', msgPayload);
+      }
+
     } catch (_) {}
   });
 
   // 🚫 الطرد أو الحظر أو فك الحظر الحقيقي
-  socket.on('moderate_user', async (data) => {
-    const { roomId, byUser, targetUser, action } = data || {}; // action: 'kick', 'ban', 'unban'
-    if (!roomId || !byUser || !targetUser) return;
+    socket.on('moderate_user', async (data) => {
+    const { roomId, roomName, byUser, targetUser, action } = data || {};
+    const rawId = String(roomId || '').trim();
+    const rawName = String(roomName || '').trim();
+    if ((!rawId && !rawName) || !byUser || !targetUser) return;
     try {
-      const roleDoc = await RoomRole.findOne({ roomId });
+      const rr = require('./routes/roomRoutes');
+      let canonicalKey = rawName || rawId;
+      let altKey = rawId || rawName;
+      if (typeof rr.__allRooms === 'function') {
+        const found = rr.__allRooms().find(
+          (r) => String(r._id) === rawId || String(r.name).trim() === (rawName || rawId)
+        );
+        if (found) {
+          canonicalKey = String(found.name || found._id).trim();
+          altKey = String(found._id || canonicalKey).trim();
+        }
+      }
+      const roleDoc = await RoomRole.findOne({
+        $or: [{ roomId: canonicalKey }, { roomId: altKey }, { roomId: rawId }]
+      });
       if (!roleDoc) return;
 
       if (targetUser === roleDoc.owner) {
