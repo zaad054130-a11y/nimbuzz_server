@@ -370,7 +370,7 @@ io.on('connection', (socket) => {
   }
 
   // ✅ دوال الأحداث النظامية الموحدة (انضمام/مغادرة/قائمة أعضاء)
-  const SystemEvents = {
+   const SystemEvents = {
     join(sock, roomId, nickname) {
       const all = [];
       try {
@@ -378,7 +378,13 @@ io.on('connection', (socket) => {
         const list = chat.__liveRoomMembers(roomId, io);
         for (const m of list) {
           const n = String((m && m.nickname) || '').trim();
-          if (n) all.push(n);
+          if (n && !all.includes(n)) all.push(n);
+        }
+        const rawMem = chat.__roomMembers(roomId);
+        for (const m of rawMem) {
+          if (m && typeof m === 'object' && m.isBot && m.nickname && !all.includes(m.nickname)) {
+            all.push(m.nickname);
+          }
         }
       } catch (_) {}
       if (nickname && !all.includes(nickname)) all.push(nickname);
@@ -386,6 +392,11 @@ io.on('connection', (socket) => {
       io.to(roomId).emit('member_joined', { roomId, nickname });
       io.to(roomId).emit('room_members', { roomId, members: all });
       io.to(roomId).emit('members_list', { roomId, members: all });
+
+      // ترحيب البوت بالعضو الجديد بالترتيب الصحيح للمعاملات
+      try {
+        require('./data/botManager').botGreetOrFarewell(io, 'join', roomId, nickname);
+      } catch (_) {}
     },
     leave(roomId, nickname) {
       const all = [];
@@ -394,13 +405,24 @@ io.on('connection', (socket) => {
         const list = chat.__liveRoomMembers(roomId, io);
         for (const m of list) {
           const n = String((m && m.nickname) || '').trim();
-          if (n) all.push(n);
+          if (n && !all.includes(n)) all.push(n);
+        }
+        const rawMem = chat.__roomMembers(roomId);
+        for (const m of rawMem) {
+          if (m && typeof m === 'object' && m.isBot && m.nickname && !all.includes(m.nickname)) {
+            all.push(m.nickname);
+          }
         }
       } catch (_) {}
       io.to(roomId).emit('user_left', { roomId, nickname });
       io.to(roomId).emit('member_left', { roomId, nickname });
       io.to(roomId).emit('room_members', { roomId, members: all });
       io.to(roomId).emit('members_list', { roomId, members: all });
+
+      // وداع البوت للعضو المغادر بالترتيب الصحيح للمعاملات
+      try {
+        require('./data/botManager').botGreetOrFarewell(io, 'leave', roomId, nickname);
+      } catch (_) {}
     },
   };
 
@@ -577,10 +599,15 @@ io.on('connection', (socket) => {
   }
   const mem = chat._members[targetId];
 
-  if (!mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName)) {
-    mem.push({ nickname: customBotName, isBot: true });
-
+    const alreadyInside = mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName);
+  if (alreadyInside) {
+    socket.emit('bot_reply', {
+      text: `⚠️ البوت [${customBotName}] متواجد بالفعل داخل غرفة [${targetName}]!`,
+    });
+    return;
   }
+  mem.push({ nickname: customBotName, isBot: true });
+
   // مزامنة القائمة تحت اسم الغرفة أيضاً لضمان تطابق العداد
   if (targetName && targetName !== targetId) {
     chat._members[targetName] = mem;
