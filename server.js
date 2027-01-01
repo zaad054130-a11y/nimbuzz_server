@@ -531,16 +531,27 @@ io.on('connection', (socket) => {
 
 
   // ✅ تطبيق النيمبوز يطلب قائمة الأعضاء بـ get_members — نرد فوراً بـ room_members
-  socket.on('get_members', (a, b) => {
+   socket.on('get_members', (a, b) => {
     const { roomId } = parseJoin(a, b);
     let all = [];
     try {
       const chat = require('./routes/chat');
-      all = chat.__liveRoomMembers(roomId, io).map(m => String((m && m.nickname) || '').trim()).filter(Boolean);
+      all = chat.__liveRoomMembers(roomId, io)
+        .map((m) => String((m && m.nickname) || '').trim())
+        .filter(Boolean);
+
+      // إضافة البوتات المتواجدة في الغرفة حتى لو خرج البشر وعادوا
+      const rawMem = chat.__roomMembers(roomId);
+      for (const m of rawMem) {
+        if (m && typeof m === 'object' && m.isBot && m.nickname && !all.includes(m.nickname)) {
+          all.push(m.nickname);
+        }
+      }
     } catch (_) {}
     socket.emit('room_members', { roomId, members: all });
     socket.emit('members_list', { roomId, members: all });
   });
+
 
   socket.on('add_bot_to_room', (data) => {
     try {
