@@ -305,6 +305,11 @@ try {
   process.on('SIGTERM', () => { doSave(); process.exit(0); });
 } catch (e) { console.log('[DATA] rooms load skipped:', e.message); }
 const customBots = new Map();
+const CustomBot = mongoose.models.CustomBot || mongoose.model('CustomBot', new mongoose.Schema({
+  name: { type: String, required: true, unique: true },
+  owner: { type: String, default: '' },
+  createdAt: { type: Date, default: Date.now }
+}));
 
 io.on('connection', (socket) => {
   // Helper: normalize join payload (accepts {roomId, room, nickname} object OR (roomId, nickname))
@@ -573,7 +578,8 @@ io.on('connection', (socket) => {
   const mem = chat._members[targetId];
 
   if (!mem.some((m) => (typeof m === 'string' ? m : m?.nickname) === customBotName)) {
-    mem.push(customBotName);
+    mem.push({ nickname: customBotName, isBot: true });
+
   }
   // مزامنة القائمة تحت اسم الغرفة أيضاً لضمان تطابق العداد
   if (targetName && targetName !== targetId) {
@@ -675,6 +681,15 @@ io.on('connection', (socket) => {
         owner: requester,
         createdAt: new Date().toISOString(),
       });
+try {
+  if (mongoose.connection.readyState === 1) {
+    await CustomBot.findOneAndUpdate(
+      { name: newBotName },
+      { name: newBotName, owner: requester, createdAt: new Date() },
+      { upsert: true }
+    );
+  }
+} catch (_) {}
 
       socket.emit('bot_reply', {
         text: `✅ تم إنشاء بوتك بنجاح باسم: [${newBotName}]\n\nلإدخاله إلى غرفة اكتب:\nادخل بوت ${newBotName} غرفة [اسم الغرفة]`,
@@ -695,7 +710,12 @@ io.on('connection', (socket) => {
       const targetBotName = match[1].trim();
       const targetRoomName = match[2].trim();
 
-      const botRecord = customBots.get(targetBotName);
+      let botRecord = customBots.get(targetBotName);
+if (!botRecord && mongoose.connection.readyState === 1) {
+  botRecord = await CustomBot.findOne({ name: targetBotName }).lean();
+  if (botRecord) customBots.set(targetBotName, botRecord);
+}
+
       if (!botRecord) {
         socket.emit('bot_reply', {
           text: `البوت [${targetBotName}] غير موجود. اصنعه أولاً عبر الأمر:\nاصنع بوت ${targetBotName}`,
@@ -801,18 +821,27 @@ io.on('connection', (socket) => {
     }
 
     // 4. عرض بوتات المستخدم: "بوتاتي"
-    if (text === 'بوتاتي') {
-      const myBots = [];
-      customBots.forEach((b) => {
-        if (!requester || b.owner === requester) myBots.push(b.name);
-      });
-      if (myBots.length === 0) {
-        socket.emit('bot_reply', { text: 'لم تصنع أي بوت بعد. اكتب: اصنع بوت [الاسم]' });
-      } else {
-        socket.emit('bot_reply', { text: `🤖 بوتاتك المصنوعة:\n• ${myBots.join('\n• ')}` });
-      }
-      return;
+   if (text === 'بوتاتي') {
+  const myBotsSet = new Set();
+  customBots.forEach((b) => {
+    if (!requester || b.owner === requester) myBotsSet.add(b.name);
+  });
+  try {
+    if (mongoose.connection.readyState === 1) {
+      const filter = requester ? { owner: requester } : {};
+      const dbBots = await CustomBot.find(filter).lean();
+      dbBots.forEach((b) => myBotsSet.add(b.name));
     }
+  } catch (_) {}
+
+  const myBots = Array.from(myBotsSet);
+  if (myBots.length === 0) {
+    socket.emit('bot_reply', { text: 'لم تصنع أي بوت بعد. اكتب: اصنع بوت [الاسم]' });
+  } else {
+    socket.emit('bot_reply', { text: `🤖 بوتاتك المصنوعة:\n• ${myBots.join('\n• ')}` });
+  }
+  return;
+}
 
     // 5. عرض التعليمات لأي رسالة أخرى
     socket.emit('bot_reply', {
