@@ -992,7 +992,7 @@ if (!botRecord && mongoose.connection.readyState === 1) {
     } catch (_) {}
   });
   // جلب رتب الغرفة والمحظورين
-   socket.on('get_room_roles', async (data) => {
+     socket.on('get_room_roles', async (data) => {
     const rawId = String((data && data.roomId) || '').trim();
     const rawName = String((data && data.roomName) || '').trim();
     const requester = String((data && data.nickname) || '').trim();
@@ -1000,8 +1000,10 @@ if (!botRecord && mongoose.connection.readyState === 1) {
 
     try {
       const rr = require('./routes/roomRoutes');
+      const RoomModel = mongoose.models.Room || require('./models/Room');
       let canonicalKey = rawName || rawId;
       let altKey = rawId || rawName;
+      let dbRoomOwner = '';
 
       if (typeof rr.__allRooms === 'function') {
         const found = rr.__allRooms().find(
@@ -1010,28 +1012,43 @@ if (!botRecord && mongoose.connection.readyState === 1) {
         if (found) {
           canonicalKey = String(found.name || found._id).trim();
           altKey = String(found._id || canonicalKey).trim();
+          dbRoomOwner = String(found.owner || found.creator || '').trim();
+        }
+      }
+
+      // جلب المالك الأصلي للغرفة من MongoDB لضمان ثباته بعد أي تحديث
+      if (!dbRoomOwner && mongoose.connection.readyState === 1) {
+        const roomInDb = await RoomModel.findOne({
+          $or: [{ name: canonicalKey }, { name: rawName }, { _id: mongoose.isValidObjectId(rawId) ? rawId : undefined }]
+        }).lean();
+        if (roomInDb) {
+          dbRoomOwner = String(roomInDb.owner || roomInDb.creator || '').trim();
+          if (roomInDb.name) canonicalKey = String(roomInDb.name).trim();
         }
       }
 
       let roleDoc = await RoomRole.findOne({
         $or: [{ roomId: canonicalKey }, { roomId: altKey }, { roomId: rawId }]
       });
-      if (roleDoc && !roleDoc.owner && requester) {
-        roleDoc.owner = requester;
+
+      const finalOwner = dbRoomOwner || (roleDoc && roleDoc.owner) || requester;
+
+      if (!roleDoc && finalOwner) {
+        roleDoc = await RoomRole.create({
+          roomId: canonicalKey,
+          owner: finalOwner,
+          coOwners: [],
+          admins: [],
+          members: [],
+          banned: []
+        });
+      } else if (roleDoc && dbRoomOwner && roleDoc.owner !== dbRoomOwner) {
+        // تثبيت المالك الأصلي للغرفة في سجل الرتب دائماً
+        roleDoc.owner = dbRoomOwner;
         await roleDoc.save();
       }
 
-      if (!roleDoc && requester) {
-        roleDoc = await RoomRole.create({
-          roomId: canonicalKey,
-          owner: requester,
-          coOwners: [],
-          admins: [],
-          banned: []
-        });
-      }
-
-      if (roleDoc && roleDoc.banned.includes(requester) && roleDoc.owner !== requester) {
+      if (roleDoc && Array.isArray(roleDoc.banned) && roleDoc.banned.includes(requester) && roleDoc.owner !== requester) {
         socket.emit('kicked_from_room', {
           roomId: rawId || canonicalKey,
           msg: `🚫 أنت محظور من دخول غرفة ${canonicalKey}!`,
@@ -1042,10 +1059,11 @@ if (!botRecord && mongoose.connection.readyState === 1) {
       const payload = {
         roomId: rawId || canonicalKey,
         roomName: canonicalKey,
-        owner: roleDoc ? roleDoc.owner : '',
-        coOwners: roleDoc ? roleDoc.coOwners : [],
-        admins: roleDoc ? roleDoc.admins : [],
-        banned: roleDoc ? roleDoc.banned : [],
+        owner: roleDoc ? roleDoc.owner : finalOwner,
+        coOwners: roleDoc ? (roleDoc.coOwners || []) : [],
+        admins: roleDoc ? (roleDoc.admins || []) : [],
+        members: roleDoc ? (roleDoc.members || []) : [],
+        banned: roleDoc ? (roleDoc.banned || []) : [],
       };
 
       socket.emit('room_roles_updated', payload);
@@ -1053,6 +1071,7 @@ if (!botRecord && mongoose.connection.readyState === 1) {
       if (canonicalKey && canonicalKey !== rawId) io.to(canonicalKey).emit('room_roles_updated', payload);
     } catch (_) {}
   });
+
 
     // 🔐 قفل أو فتح الغرفة برقم سري وحفظه للجميع
   const roomPasswordsMap = global.roomPasswordsMap || (global.roomPasswordsMap = {});
