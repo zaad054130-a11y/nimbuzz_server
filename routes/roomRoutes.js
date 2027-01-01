@@ -107,8 +107,15 @@ function toPublic(r) {
     membersCount: parseInt(String(r.membersCount || 0)) || 0,
     isPrivate: !!r.isPrivate,
     createdAt: r.createdAt,
+    owner: String(r.owner || r.creator || ''),
+    creator: String(r.creator || r.owner || ''),
+    owners: Array.isArray(r.owners) ? r.owners : [],
+    admins: Array.isArray(r.admins) ? r.admins : [],
+    officialMembers: Array.isArray(r.officialMembers) ? r.officialMembers : [],
+    bannedUsers: Array.isArray(r.bannedUsers) ? r.bannedUsers : [],
   };
 }
+
 
 // بث قائمة الغرف المحدثة لكل العملاء المتصلين فوراً (بدونه لا تظهر الغرف الجديدة للمستخدمين)
 function broadcastRooms(extra) {
@@ -128,13 +135,20 @@ router.get('/list', async (req, res) => {
         const mongoose = require('mongoose');
         if (mongoose.connection && mongoose.connection.readyState === 1) {
             const rooms = await Room.find().sort({ createdAt: -1 }).limit(100);
-            dbRooms = rooms.map(r => ({
-                _id: String(r._id),
-                name: r.name,
-                description: r.description || '',
-                membersCount: (r.members || []).length,
-                isPrivate: !!r.isPrivate,
-            }));
+                 dbRooms = rooms.map(r => ({
+          _id: String(r._id),
+          name: r.name,
+          description: r.description || '',
+          membersCount: (r.members || []).length,
+          isPrivate: !!r.isPrivate,
+          owner: String(r.owner || r.creator || ''),
+          creator: String(r.creator || r.owner || ''),
+          owners: Array.isArray(r.owners) ? r.owners : [],
+          admins: Array.isArray(r.admins) ? r.admins : [],
+          officialMembers: Array.isArray(r.officialMembers) ? r.officialMembers : [],
+          bannedUsers: Array.isArray(r.bannedUsers) ? r.bannedUsers : [],
+        }));
+
         }
     } catch (_) { dbRooms = null; }
 
